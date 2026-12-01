@@ -32,6 +32,19 @@ const NON_MESSAGE = new Set(["ticket", "reaction"]);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// LGPD: query={"attributes":[...]} pede à API só os campos que esta função de
+// fato grava; a resposta vem SEM text/body (provado com chamada real em
+// 01/12/2026 — a API honra o filtro e mantém a paginação data/total/lastPage).
+const MSG_QUERY = encodeURIComponent(JSON.stringify({
+  attributes: [
+    "id", "ticketId", "userId", "isFromMe", "isFromBot", "isComment",
+    "visible", "origin", "type", "timestamp", "createdAt",
+  ],
+}));
+const USER_QUERY = encodeURIComponent(JSON.stringify({
+  attributes: ["id", "name", "email"],
+}));
+
 function constantTimeEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
   const ba = enc.encode(a);
@@ -135,7 +148,7 @@ Deno.serve(async (req) => {
     {
       let page = 1, last = 1;
       do {
-        const r = await getWithBackoff(`${domain}/api/v1/users?perPage=100&page=${page}`, token, stats.inc);
+        const r = await getWithBackoff(`${domain}/api/v1/users?perPage=100&page=${page}&query=${USER_QUERY}`, token, stats.inc);
         if (r.status === 401 || r.status === 403) throw new AuthError(`Digisac ${r.status}`);
         if (r.status !== 200 || !r.body) break;
         const items: any[] = Array.isArray(r.body) ? r.body : r.body?.data ?? [];
@@ -198,7 +211,7 @@ Deno.serve(async (req) => {
           `${domain}/api/v1/messages?where[contactId]=${encodeURIComponent(cid)}` +
           `&where[timestamp][$gte]=${encodeURIComponent(sinceIso)}` +
           `&where[timestamp][$lte]=${encodeURIComponent(untilIso)}` +
-          `&perPage=${PER_PAGE}&page=${page}`;
+          `&perPage=${PER_PAGE}&page=${page}&query=${MSG_QUERY}`;
         const r = await getWithBackoff(url, token, stats.inc);
         if (r.status === 401 || r.status === 403) throw new AuthError(`Digisac ${r.status}`);
         if (r.status !== 200 || !r.body) break; // backoff esgotado → pula o contato

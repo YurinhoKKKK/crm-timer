@@ -433,6 +433,22 @@ export default async function AdminPage({
               Abrir →
             </span>
           </Link>
+
+          {/* Transferência automática Digisac → tela /admin/digisac-transferencias */}
+          <Link
+            href="/admin/digisac-transferencias"
+            className="group mt-4 flex items-center justify-between rounded-xl border border-line bg-surface p-5 shadow-card transition hover:-translate-y-0.5 hover:border-risd/40 hover:shadow-pop"
+          >
+            <div>
+              <p className="text-sm font-semibold text-fg">Transferências Digisac</p>
+              <p className="mt-1 text-xs text-fg-subtle">
+                Chamados de cliente enviados ao colaborador responsável, com o resultado de cada um
+              </p>
+            </div>
+            <span className="text-xs text-fg-subtle transition group-hover:text-risd">
+              Abrir →
+            </span>
+          </Link>
         </>
       )}
     </AppShell>

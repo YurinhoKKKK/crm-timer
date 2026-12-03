@@ -14,7 +14,8 @@ type ShellRole =
   | "consultor"
   | "colaborador"
   | "gestor_trafego"
-  | "desenvolvedor";
+  | "desenvolvedor"
+  | "cs";
 
 // Para onde o "Voltar" do perfil leva, por cargo (a home de cada um).
 const BACK_HREF: Record<ShellRole, string> = {
@@ -23,6 +24,7 @@ const BACK_HREF: Record<ShellRole, string> = {
   colaborador: "/colaborador",
   gestor_trafego: "/trafego",
   desenvolvedor: "/desenvolvimento",
+  cs: "/admin/sucesso-do-cliente",
 };
 
 export default async function PerfilPage({
@@ -36,6 +38,7 @@ export default async function PerfilPage({
     "colaborador",
     "gestor_trafego",
     "desenvolvedor",
+    "cs",
   ]);
 
   // guardRole não traz o e-mail; busca aqui (registro próprio, via RLS).

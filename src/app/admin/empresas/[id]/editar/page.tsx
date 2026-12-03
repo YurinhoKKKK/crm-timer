@@ -28,14 +28,18 @@ function first<T>(value: T | T[] | null): T | null {
 }
 
 // Edição da empresa (Passo 19) — dados, consultores responsáveis e exclusão.
-// Separada da central (../) para manter a central focada na operação. Só admin.
+// Separada da central (../) para manter a central focada na operação.
+// Admin: tudo. CS: dados da empresa + aplicar/remover etiquetas existentes;
+// responsáveis, tarefas padrão, catálogo de etiquetas e exclusão nem renderizam
+// (e o banco recusa de qualquer forma).
 export default async function EmpresaEditarPage({
   params,
 }: {
   params: { id: string };
 }) {
   const { id } = params;
-  const { supabase, profile } = await guardRole(["admin"]);
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
+  const isAdmin = profile.role === "admin";
 
   const [
     { data: companyData },
@@ -147,7 +151,11 @@ export default async function EmpresaEditarPage({
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title={`Editar · ${company.name}`}
       back={{ href: `/admin/empresas/${company.id}`, label: company.name }}
     >
@@ -157,25 +165,29 @@ export default async function EmpresaEditarPage({
           <CompanyEditor company={company} />
         </section>
 
-        <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
-          <CompanyConsultants
-            companyId={company.id}
-            consultores={consultores}
-            selectedIds={selectedIds}
-          />
-        </section>
+        {isAdmin && (
+          <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
+            <CompanyConsultants
+              companyId={company.id}
+              consultores={consultores}
+              selectedIds={selectedIds}
+            />
+          </section>
+        )}
 
-        <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
-          <CompanyCollaborators
-            companyId={company.id}
-            collaborators={colaboradores}
-            selectedIds={selectedCollaboratorIds}
-          />
-        </section>
+        {isAdmin && (
+          <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
+            <CompanyCollaborators
+              companyId={company.id}
+              collaborators={colaboradores}
+              selectedIds={selectedCollaboratorIds}
+            />
+          </section>
+        )}
 
         {/* Tarefas padrão desta empresa (movido da central da empresa para cá,
             abaixo dos colaboradores responsáveis). Mesmo componente/permissões. */}
-        {standards.length > 0 && (
+        {isAdmin && standards.length > 0 && (
           <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
             <h2 className="mb-1 font-semibold text-fg">
               Tarefas padrão desta empresa
@@ -200,22 +212,25 @@ export default async function EmpresaEditarPage({
             companyId={company.id}
             labels={labelCatalog}
             selectedIds={manualLabelIds}
+            canCreateLabel={isAdmin}
           />
         </section>
 
-        <section className="rounded-2xl border border-red-300/60 bg-red-50 p-5 dark:border-red-500/30 dark:bg-red-500/10">
-          <h2 className="font-semibold text-red-800 dark:text-red-300">
-            Excluir empresa
-          </h2>
-          <p className="mt-1 text-sm text-red-700 dark:text-red-300/80">
-            Remove a empresa e, em cascata, os vínculos de consultores e todas as
-            tarefas (templates e instâncias) ligadas a ela. Esta ação não pode ser
-            desfeita.
-          </p>
-          <div className="mt-4">
-            <DeleteCompanyButton companyId={company.id} companyName={company.name} />
-          </div>
-        </section>
+        {isAdmin && (
+          <section className="rounded-2xl border border-red-300/60 bg-red-50 p-5 dark:border-red-500/30 dark:bg-red-500/10">
+            <h2 className="font-semibold text-red-800 dark:text-red-300">
+              Excluir empresa
+            </h2>
+            <p className="mt-1 text-sm text-red-700 dark:text-red-300/80">
+              Remove a empresa e, em cascata, os vínculos de consultores e todas as
+              tarefas (templates e instâncias) ligadas a ela. Esta ação não pode ser
+              desfeita.
+            </p>
+            <div className="mt-4">
+              <DeleteCompanyButton companyId={company.id} companyName={company.name} />
+            </div>
+          </section>
+        )}
       </div>
     </AppShell>
   );

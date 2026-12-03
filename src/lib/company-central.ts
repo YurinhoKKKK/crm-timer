@@ -156,7 +156,10 @@ export async function loadCompanyCentral(
   range: { start: string | null; end: string | null },
   // Decide QUAL consulta de acesso do cliente roda (não é filtro de exibição:
   // a do consultor não tem como devolver token nem hash).
-  isAdmin: boolean
+  isAdmin: boolean,
+  // true para o cargo CS: o acesso do cliente é admin/consultor; nem consulta
+  // (as RPCs client_portal_* recusariam) — a seção não é renderizada.
+  skipClientAccess = false
 ): Promise<{ notFound: boolean; error?: string; data?: CentralData }> {
   const start = range.start;
   const end = range.end;
@@ -301,9 +304,11 @@ export async function loadCompanyCentral(
     // tem como trazer.
     perf.timed(
       "acesso do cliente",
-      isAdmin
-        ? supabase.rpc("client_portal_admin_view", { p_company: companyId })
-        : supabase.rpc("client_portal_status", { p_company: companyId })
+      skipClientAccess
+        ? Promise.resolve({ data: null })
+        : isAdmin
+          ? supabase.rpc("client_portal_admin_view", { p_company: companyId })
+          : supabase.rpc("client_portal_status", { p_company: companyId })
     ),
   ]);
 

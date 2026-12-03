@@ -34,9 +34,9 @@ type RpcRow = {
 };
 
 export default async function SucessoDoClientePage() {
-  // Admin-only: guardRole redireciona consultor/colaborador/pending como nas
-  // demais rotas admin. A RPC ainda recusa não-admin por dentro (defesa dupla).
-  const { supabase, profile } = await guardRole(["admin"]);
+  // Admin + Sucesso do Cliente (cargo cs). A RPC ainda recusa os demais cargos
+  // por dentro (defesa dupla).
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
 
   const [rpc, groups, labelRes] = await Promise.all([
     supabase.rpc("cs_board"),
@@ -104,10 +104,18 @@ export default async function SucessoDoClientePage() {
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title="Sucesso do Cliente"
       subtitle="Visão sobre as empresas: responsáveis, entrada e contrato. As seções e os dados acompanham o quadro de Empresas."
-      back={{ href: "/admin", label: "Dashboard" }}
+      back={
+        profile.role === "admin"
+          ? { href: "/admin", label: "Dashboard" }
+          : undefined
+      }
     >
       <CsTabs active="clientes" />
       <CsBoard

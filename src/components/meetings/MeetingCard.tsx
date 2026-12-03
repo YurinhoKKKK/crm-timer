@@ -220,6 +220,7 @@ export default function MeetingCard({
   const canToggleClient =
     isCreator ||
     ctx.isAdmin ||
+    !!ctx.clientToggleAll ||
     !!ctx.lockedCompany ||
     (ctx.managedCompanyIds?.includes(m.companyId) ?? false);
 

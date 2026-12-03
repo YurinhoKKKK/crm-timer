@@ -21,7 +21,7 @@ export default async function EmpresaTarefasPage({
   params: { id: string };
   searchParams: { status?: string; periodo?: string; mes?: string; de?: string; ate?: string };
 }) {
-  const { supabase, profile } = await guardRole(["admin"]);
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
 
   const filter = normalizeStatusFilter(searchParams?.status);
   const period = resolvePeriodValue(searchParams, CENTRAL_PERIOD_CONFIG);
@@ -47,7 +47,11 @@ export default async function EmpresaTarefasPage({
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title={statusListTitle(filter)}
       subtitle={`${company.name} · ${truncated ? "300+" : items.length} tarefa${
         items.length === 1 ? "" : "s"

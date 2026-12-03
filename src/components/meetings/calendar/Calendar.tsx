@@ -136,6 +136,7 @@ export default function Calendar({
   directory,
   companies,
   managedCompanyIds,
+  clientToggleAll = false,
   initialItems,
   initialLastSync,
 }: {
@@ -145,6 +146,8 @@ export default function Calendar({
   directory: DirectoryUser[];
   companies: ReachableCompany[];
   managedCompanyIds: string[];
+  // Cargo CS: oculta/mostra ao cliente qualquer reunião (RPC aceita desde 0183).
+  clientToggleAll?: boolean;
   initialItems: GridItem[];
   // Última sincronização da agenda Google do usuário (ISO) — para "sincronizado
   // há X" e para decidir o sync automático em segundo plano. null = nunca.
@@ -324,6 +327,7 @@ export default function Calendar({
     directory,
     companies,
     managedCompanyIds,
+    clientToggleAll,
   };
 
   const label =

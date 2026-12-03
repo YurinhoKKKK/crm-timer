@@ -80,6 +80,7 @@ export default function CompanyRevenue({
   initialInsights,
   range,
   filterInvalid = false,
+  readOnly = false,
 }: {
   companyId: string;
   initial: RevenueOverview;
@@ -88,6 +89,9 @@ export default function CompanyRevenue({
   range: RevenueRange;
   // Parâmetro de URL inválido (intervalo invertido/corrompido) → caiu em Tudo.
   filterInvalid?: boolean;
+  // Cargo CS: lê o faturamento inteiro (tabela, variações, histórico), mas não
+  // lança nem corrige meses. Os canais de venda continuam editáveis (csc_rw).
+  readOnly?: boolean;
 }) {
   const [overview, setOverview] = useState(initial);
   const [insights, setInsights] = useState(initialInsights);
@@ -188,19 +192,21 @@ export default function CompanyRevenue({
           Faturamento <strong className="font-semibold text-fg">bruto</strong>{" "}
           por canal, mês a mês (antes de taxas e comissões).
         </p>
-        <button
-          type="button"
-          onClick={openLaunch}
-          disabled={activeChannels.length === 0}
-          className={btnPrimary}
-          title={
-            activeChannels.length === 0
-              ? "Marque ao menos um canal antes de lançar"
-              : undefined
-          }
-        >
-          Lançar mês
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={openLaunch}
+            disabled={activeChannels.length === 0}
+            className={btnPrimary}
+            title={
+              activeChannels.length === 0
+                ? "Marque ao menos um canal antes de lançar"
+                : undefined
+            }
+          >
+            Lançar mês
+          </button>
+        )}
       </div>
 
       {filterInvalid && (
@@ -263,14 +269,15 @@ export default function CompanyRevenue({
                 openDetail={openDetail}
                 details={details}
                 onToggleDetail={toggleDetail}
-                onEdit={openEdit}
+                // Só leitura (CS): clicar no mês abre o detalhe, não a correção.
+                onEdit={readOnly ? toggleDetail : openEdit}
               />
             )}
         </>
       )}
 
       <RevenueForm
-        open={formOpen}
+        open={!readOnly && formOpen}
         onClose={() => setFormOpen(false)}
         companyId={companyId}
         activeChannels={activeChannels}

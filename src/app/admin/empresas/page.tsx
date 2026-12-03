@@ -55,7 +55,11 @@ type CompanyRow = {
 const LOAD_CAP = 2000;
 
 export default async function EmpresasPage() {
-  const { supabase, profile } = await guardRole(["admin"]);
+  // Admin + Sucesso do Cliente (cs). O CS vê todas as empresas e MOVE entre
+  // grupos (RLS 0183); criar empresa, gerir grupos/etiquetas e exportar
+  // continuam só do admin, escondidos abaixo e bloqueados no banco.
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
+  const isAdmin = profile.role === "admin";
 
   const [
     companiesRes,
@@ -197,19 +201,27 @@ export default async function EmpresasPage() {
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title="Gestão de empresas"
       subtitle="Organize os clientes em grupos, vincule o grupo de WhatsApp e atribua os consultores responsáveis."
-      back={{ href: "/admin", label: "Dashboard" }}
+      back={
+        isAdmin ? { href: "/admin", label: "Dashboard" } : undefined
+      }
     >
-      <NewCompanyForm
-        consultores={consultores}
-        standards={standards}
-        collaborators={colaboradores}
-        labels={labelCatalog}
-      />
+      {isAdmin && (
+        <NewCompanyForm
+          consultores={consultores}
+          standards={standards}
+          collaborators={colaboradores}
+          labels={labelCatalog}
+        />
+      )}
 
-      {consultores.length === 0 && (
+      {isAdmin && consultores.length === 0 && (
         <p className="mb-6 text-sm text-fg-subtle">
           Ainda não há consultores cadastrados. Defina o cargo de alguém como
           “Consultor” em{" "}
@@ -220,9 +232,11 @@ export default async function EmpresasPage() {
         </p>
       )}
 
-      <div className="mb-4 flex justify-end">
-        <ExportEmpresasButton />
-      </div>
+      {isAdmin && (
+        <div className="mb-4 flex justify-end">
+          <ExportEmpresasButton />
+        </div>
+      )}
 
       <CompanyGroupsBoard
         companies={companyItems}
@@ -230,6 +244,7 @@ export default async function EmpresasPage() {
         total={total}
         truncated={truncated}
         viewerId={profile.id}
+        canManageGroups={isAdmin}
         inUseLabels={inUseLabels}
         labelCatalog={labelCatalog}
         consultores={consultores.map((c) => ({

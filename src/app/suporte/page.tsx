@@ -20,6 +20,7 @@ export default async function SuportePage() {
     "colaborador",
     "gestor_trafego",
     "desenvolvedor",
+    "cs",
   ]);
 
   // As empresas que o usuário alcança (mesmo loader do seletor de reunião) para
@@ -33,7 +34,13 @@ export default async function SuportePage() {
     <AppShell
       user={{
         name: profile.full_name,
-        role: profile.role as "admin" | "consultor" | "colaborador",
+        role: profile.role as
+          | "admin"
+          | "consultor"
+          | "colaborador"
+          | "gestor_trafego"
+          | "desenvolvedor"
+          | "cs",
         avatarUrl: profile.avatarUrl,
       }}
       title="Suporte"

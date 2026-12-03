@@ -4465,7 +4465,7 @@ export type Database = {
             Args: {
               p_about: string
               p_cadence: string
-              p_channels: string[]
+              p_channels: string[] | null
               p_closer_name: string
               p_company: string
               p_ends_on: string
@@ -5780,6 +5780,7 @@ export type Database = {
         | "pending"
         | "gestor_trafego"
         | "desenvolvedor"
+        | "cs"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -6015,6 +6016,7 @@ export const Constants = {
         "pending",
         "gestor_trafego",
         "desenvolvedor",
+        "cs",
       ],
     },
   },

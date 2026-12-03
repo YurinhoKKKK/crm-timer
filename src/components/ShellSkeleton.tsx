@@ -8,7 +8,7 @@
 
 import Logo from "@/components/Logo";
 
-type Role = "admin" | "consultor" | "colaborador" | "gestor_trafego" | "desenvolvedor";
+type Role = "admin" | "consultor" | "colaborador" | "gestor_trafego" | "desenvolvedor" | "cs";
 
 // Quantos itens de navegação cada cargo tem na sidebar (espelha o NAV do
 // AppShell), só para o esqueleto ter a altura certa.
@@ -18,6 +18,7 @@ const NAV_COUNT: Record<Role, number> = {
   colaborador: 2,
   gestor_trafego: 3,
   desenvolvedor: 3,
+  cs: 4,
 };
 
 function Bar({ className = "" }: { className?: string }) {

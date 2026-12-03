@@ -52,8 +52,11 @@ const HISTORY_PERIOD_CONFIG: PeriodConfig = {
 
 export default function CompanyActivityFeed({
   companyId,
+  canExport = true,
 }: {
   companyId: string;
+  // false para o cargo CS: a rota de exportação em PDF é admin-only.
+  canExport?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -268,7 +271,7 @@ export default function CompanyActivityFeed({
                 : `${total} ${total === 1 ? "registro" : "registros"}`}
             </span>
           )}
-          <HistoricoPdfButton companyId={companyId} />
+          {canExport && <HistoricoPdfButton companyId={companyId} />}
         </div>
       </div>
 

@@ -15,7 +15,7 @@ import { loadCsNotes, loadCsNoteReplies } from "@/lib/cs-notes";
 export async function getCsNotes(
   companyId: string
 ): Promise<{ error: string | null; notes?: CompanyNoteView[] }> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   try {
     return { error: null, notes: await loadCsNotes(supabase, companyId) };
   } catch (e) {
@@ -26,7 +26,7 @@ export async function getCsNotes(
 }
 
 export async function getCsNoteReplies(noteId: string): Promise<NoteReplyView[]> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   return loadCsNoteReplies(supabase, noteId);
 }
 

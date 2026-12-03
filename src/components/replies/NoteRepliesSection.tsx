@@ -29,6 +29,8 @@ export default function NoteRepliesSection({
   // Só a LISTA de @menção (ex.: 'atualizacao_trafego' no painel de Tráfego, p/
   // incluir o Gestor). A gravação segue 'atualizacao_resposta' (company_notes).
   mentionSourceOverride,
+  // Cargo CS nas Atualizações da empresa: lê a conversa, não responde.
+  readOnly = false,
 }: {
   noteId: string;
   companyId: string;
@@ -37,6 +39,7 @@ export default function NoteRepliesSection({
   onChanged?: () => void;
   source?: NotesSource;
   mentionSourceOverride?: MentionSourceType;
+  readOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -99,7 +102,9 @@ export default function NoteRepliesSection({
         <MessageSquare size={14} aria-hidden="true" />
         {replyCount > 0
           ? `${replyCount} ${replyCount === 1 ? "resposta" : "respostas"}`
-          : "Responder"}
+          : readOnly
+            ? "Respostas"
+            : "Responder"}
       </button>
 
       {open && (
@@ -110,6 +115,7 @@ export default function NoteRepliesSection({
             insert={insert}
             update={update}
             onChanged={onChanged}
+            readOnly={readOnly}
             mentionContext={{
               sourceType: source
                 ? source.mentionReplyType

@@ -26,6 +26,7 @@ const ROLE_LABEL: Record<Role, string> = {
   consultor: "Consultor",
   gestor_trafego: "Gestor de Tráfego",
   desenvolvedor: "Desenvolvedor",
+  cs: "Sucesso do Cliente",
   admin: "Admin",
 };
 

@@ -26,10 +26,14 @@ export default function CompanyLabels({
   companyId,
   labels: initialLabels,
   selectedIds,
+  canCreateLabel = true,
 }: {
   companyId: string;
   labels: Label[];
   selectedIds: string[];
+  // false para o cargo CS: aplica/remove etiquetas EXISTENTES, mas o catálogo
+  // (criar etiqueta nova) segue só do admin.
+  canCreateLabel?: boolean;
 }) {
   const router = useRouter();
   // Catálogo em estado local para poder acrescentar uma etiqueta recém-criada
@@ -125,13 +129,15 @@ export default function CompanyLabels({
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2.5 py-1 text-xs font-medium text-fg-muted transition hover:border-risd/50 hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
-        >
-          <span aria-hidden="true">＋</span> Nova etiqueta
-        </button>
+        {canCreateLabel && (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2.5 py-1 text-xs font-medium text-fg-muted transition hover:border-risd/50 hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+          >
+            <span aria-hidden="true">＋</span> Nova etiqueta
+          </button>
+        )}
       </div>
 
       {/* Etiquetas CALCULADAS: desabilitadas, agrupadas pela origem. Não são
@@ -196,7 +202,7 @@ export default function CompanyLabels({
         </span>
       </div>
 
-      {creating && (
+      {canCreateLabel && creating && (
         <LabelDialog
           open
           onClose={() => setCreating(false)}

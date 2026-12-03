@@ -71,11 +71,15 @@ export default function NotesPanel({
   lockedArea,
   origin,
   showFullTab = true,
+  readOnly = false,
 }: {
   companyId: string;
   companyName: string;
   userId: string;
   isAdmin: boolean;
+  // Painel só de leitura (cargo CS nas Atualizações da empresa): sem escrever,
+  // editar ou responder — a RLS recusaria de qualquer forma.
+  readOnly?: boolean;
   // Rota da aba completa de Anotações da empresa (admin ou consultor).
   notesHref: string;
   onClose: () => void;
@@ -284,7 +288,8 @@ export default function NotesPanel({
     return { error: null };
   }
 
-  const canManage = (n: CompanyNoteView) => isAdmin || n.authorId === userId;
+  const canManage = (n: CompanyNoteView) =>
+    !readOnly && (isAdmin || n.authorId === userId);
 
   return createPortal(
     // z-overlay (50): escala de camadas do passo 32.2 (tailwind.config.ts).
@@ -335,7 +340,7 @@ export default function NotesPanel({
 
         <div className="flex-1 overflow-y-auto p-4">
           {/* Escrever uma nova anotação (o objetivo do atalho). */}
-          {creating ? (
+          {readOnly ? null : creating ? (
             <div className="mb-4">
               <NoteEditor
                 userId={userId}
@@ -389,8 +394,9 @@ export default function NotesPanel({
             </div>
           ) : notes.length === 0 ? (
             <div className="rounded-xl border border-dashed border-line bg-surface-2/30 p-6 text-center text-sm text-fg-subtle">
-              Nenhuma {termS} ainda. Escreva a primeira — resumos de reunião,
-              planos de ação e observações sobre o cliente.
+              {readOnly
+                ? `Nenhuma ${termS} ainda.`
+                : `Nenhuma ${termS} ainda. Escreva a primeira: resumos de reunião, planos de ação e observações sobre o cliente.`}
             </div>
           ) : (
             <ul className="space-y-3">
@@ -508,6 +514,7 @@ export default function NotesPanel({
                         userId={userId}
                         replyCount={n.replyCount}
                         onChanged={() => void reload()}
+                        readOnly={readOnly}
                         source={source}
                         mentionSourceOverride={
                           source

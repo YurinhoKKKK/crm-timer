@@ -49,7 +49,7 @@ export default async function ControleDeChurnPage({
 }: {
   searchParams: { periodo?: string; de?: string; ate?: string };
 }) {
-  const { supabase, profile } = await guardRole(["admin"]);
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
 
   const period = resolvePeriodValue(searchParams ?? {}, CHURN_PERIOD_CONFIG);
 
@@ -99,10 +99,18 @@ export default async function ControleDeChurnPage({
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title="Sucesso do Cliente"
       subtitle="Controle de Churn: clientes que saíram, por período, com tempo de projeto, tempo permanecido e receita perdida."
-      back={{ href: "/admin", label: "Dashboard" }}
+      back={
+        profile.role === "admin"
+          ? { href: "/admin", label: "Dashboard" }
+          : undefined
+      }
       wide
     >
       <CsTabs active="churn" />

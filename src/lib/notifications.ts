@@ -34,7 +34,8 @@ export type ShellRole =
   | "consultor"
   | "colaborador"
   | "gestor_trafego"
-  | "desenvolvedor";
+  | "desenvolvedor"
+  | "cs";
 
 // Uma notificação pronta para exibir. body/companyName já vêm REDIGIDOS pelo
 // banco quando a pessoa perdeu o acesso (reachable=false): nesse caso não
@@ -71,6 +72,10 @@ export function notificationHref(
       return "/agenda";
     case "tarefa_atribuida":
     case "tarefa_recorrente_atribuida":
+      // CS não recebe tarefa (só lê); se uma notificação antiga existir, a
+      // central da empresa é o destino seguro.
+      if (role === "cs")
+        return n.companyId ? `/admin/empresas/${n.companyId}` : null;
       return role === "admin"
         ? "/admin/tarefas"
         : role === "consultor"
@@ -110,7 +115,9 @@ export function notificationHref(
       }
       const suffix =
         n.type === "listagem_ajuste_solicitado" ? "?aba=listings" : "";
-      if (role === "admin") return `/admin/empresas/${n.companyId}${suffix}`;
+      // CS acessa a central pela rota do admin (mesma tela, RLS limita a escrita).
+      if (role === "admin" || role === "cs")
+        return `/admin/empresas/${n.companyId}${suffix}`;
       if (role === "consultor") return `/consultor/${n.companyId}${suffix}`;
       return `/colaborador/${n.companyId}${suffix}`;
     }

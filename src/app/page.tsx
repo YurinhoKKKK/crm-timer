@@ -26,6 +26,8 @@ export default async function Home() {
       redirect("/trafego");
     case "desenvolvedor":
       redirect("/desenvolvimento");
+    case "cs":
+      redirect("/admin/sucesso-do-cliente");
     default:
       redirect("/pending");
   }

@@ -36,7 +36,7 @@ export async function setCompanyNps(
   companyId: string,
   status: CsNpsStatus | null
 ): Promise<CsWriteResult> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("cs_set_company_nps", {
     p_company_id: companyId,
     p_status: status,
@@ -48,7 +48,7 @@ export async function setMeetingOn(
   companyId: string,
   date: string | null
 ): Promise<CsWriteResult> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("cs_set_meeting_on", {
     p_company_id: companyId,
     p_date: date,
@@ -61,7 +61,7 @@ export async function setPersonNps(
   userId: string,
   status: CsNpsStatus | null
 ): Promise<CsWriteResult> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("cs_set_person_nps", {
     p_company_id: companyId,
     p_user_id: userId,
@@ -79,7 +79,7 @@ export async function setContractValues(
   total: string | null,
   monthly: string | null
 ): Promise<CsWriteResult> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("cs_set_contract_values", {
     p_company_id: companyId,
     p_installments: installments,
@@ -97,7 +97,7 @@ export async function setCompanyLabel(
   labelId: string,
   on: boolean
 ): Promise<CsWriteResult> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("cs_set_company_label", {
     p_company_id: companyId,
     p_label_id: labelId,
@@ -126,7 +126,7 @@ export async function fetchCsAudit(
   // Controle de Churn: restringe aos campos de churn (captura + edições da aba).
   onlyChurn = false
 ): Promise<{ entries: CsAuditEntry[]; hasMore: boolean }> {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
 
   // Pede 1 a mais para saber se há próxima página.
   let query = supabase

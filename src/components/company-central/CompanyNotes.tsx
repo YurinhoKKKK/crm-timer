@@ -90,11 +90,14 @@ export default function CompanyNotes({
   userId,
   isAdmin,
   notes,
+  readOnly = false,
 }: {
   companyId: string;
   userId: string;
   isAdmin: boolean;
   notes: CompanyNoteView[];
+  // Cargo CS: lê todas as Atualizações, sem criar, editar, excluir ou responder.
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -270,7 +273,8 @@ export default function CompanyNotes({
     refresh();
   }
 
-  const canManage = (n: CompanyNoteView) => isAdmin || n.authorId === userId;
+  const canManage = (n: CompanyNoteView) =>
+    !readOnly && (isAdmin || n.authorId === userId);
 
   return (
     <section>
@@ -282,7 +286,7 @@ export default function CompanyNotes({
               ? `${notes.length} atualizaç${notes.length === 1 ? "ão" : "ões"}`
               : `${filtered.length} de ${notes.length} atualizações`}
         </p>
-        {!creating && (
+        {!readOnly && !creating && (
           <button
             type="button"
             onClick={() => {
@@ -492,6 +496,7 @@ export default function CompanyNotes({
                     userId={userId}
                     replyCount={n.replyCount}
                     onChanged={refresh}
+                    readOnly={readOnly}
                   />
                 </>
               )}

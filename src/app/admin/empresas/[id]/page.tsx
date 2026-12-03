@@ -40,7 +40,11 @@ export default async function EmpresaCentralPage({
     fatAte?: string;
   };
 }) {
-  const { supabase, profile } = await guardRole(["admin"]);
+  // Admin + Sucesso do Cliente (cs). O CS lê tudo (RLS 0183); a escrita dele se
+  // limita ao que a tela Informações/canais de venda permite — os botões de
+  // escrita das demais seções somem abaixo.
+  const { supabase, profile } = await guardRole(["admin", "cs"]);
+  const isAdmin = profile.role === "admin";
   const period = resolvePeriodValue(searchParams, CENTRAL_PERIOD_CONFIG);
   const { range: revRange, invalid: revInvalid } = parseRevenueRange(
     searchParams?.fatDe,
@@ -68,7 +72,8 @@ export default async function EmpresaCentralPage({
       profile,
       params.id,
       { start: period.start, end: period.end },
-      true
+      isAdmin,
+      !isAdmin // CS: não consulta o acesso do cliente (seção admin-only)
     ),
     loadCompanyListings(supabase, params.id),
     loadListingValidations(supabase, params.id),
@@ -83,7 +88,11 @@ export default async function EmpresaCentralPage({
 
   return (
     <AppShell
-      user={{ name: profile.full_name, role: "admin", avatarUrl: profile.avatarUrl }}
+      user={{
+        name: profile.full_name,
+        role: profile.role as "admin" | "cs",
+        avatarUrl: profile.avatarUrl,
+      }}
       title={res.data?.company.name ?? "Empresa"}
       subtitle={
         tradeHint(res.data?.company.name ?? "", res.data?.company.tradeName) ??
@@ -112,10 +121,17 @@ export default async function EmpresaCentralPage({
             <CompanyCentral
               data={res.data}
               period={period}
+              // CS também edita (dados + etiquetas); a tela esconde o resto.
               editHref={`/admin/empresas/${params.id}/editar`}
               infoHref={`/admin/empresas/${params.id}/informacoes`}
               tasksHref={`/admin/empresas/${params.id}/tarefas`}
-              previewHref={`/admin/empresas/${params.id}/ver-como-cliente`}
+              previewHref={
+                isAdmin
+                  ? `/admin/empresas/${params.id}/ver-como-cliente`
+                  : undefined
+              }
+              canCreateTask={isAdmin}
+              canExportHistory={isAdmin}
             />
           }
           meetings={
@@ -125,7 +141,7 @@ export default async function EmpresaCentralPage({
               rows={meetings}
               directory={directory}
               currentUserId={profile.id}
-              isAdmin={profile.role === "admin"}
+              isAdmin={isAdmin}
               googleConnected={googleConnected}
             />
           }
@@ -137,6 +153,7 @@ export default async function EmpresaCentralPage({
               initialInsights={revenueInsights}
               range={revRange}
               filterInvalid={revInvalid}
+              readOnly={!isAdmin}
             />
           }
           listings={
@@ -146,7 +163,8 @@ export default async function EmpresaCentralPage({
             <CompanyNotes
               companyId={params.id}
               userId={profile.id}
-              isAdmin
+              isAdmin={isAdmin}
+              readOnly={!isAdmin}
               notes={notes}
             />
           }

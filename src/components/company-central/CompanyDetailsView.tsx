@@ -263,10 +263,14 @@ function ReadView({ data }: { data: CompanyDetails }) {
 // --- Edição (só admin) -------------------------------------------------------
 function EditView({
   data,
+  canEditServices,
   onCancel,
   onSaved,
 }: {
   data: CompanyDetails & { companyId: string };
+  // false (CS): os toggles de Serviços contratados viram leitura e o salvar não
+  // envia canais (services: null → a RPC não toca em company_contracted_channels).
+  canEditServices: boolean;
   onCancel: () => void;
   onSaved: (next: CompanyDetails) => void;
 }) {
@@ -337,7 +341,7 @@ function EditView({
       mainPain,
       about,
       closerName,
-      services: Array.from(services),
+      services: canEditServices ? Array.from(services) : null,
     });
     if (res.error) {
       setSaving(false);
@@ -512,8 +516,13 @@ function EditView({
         <div className="sm:col-span-2">
           <label className={labelClass}>Serviços contratados</label>
           <p className="mb-2 text-xs text-fg-subtle">
-            O que foi vendido no contrato.
+            {canEditServices
+              ? "O que foi vendido no contrato."
+              : "O que foi vendido no contrato. Só o administrador altera os canais contratados."}
           </p>
+          {!canEditServices ? (
+            <ContractedServices data={data} />
+          ) : (
           <div className="flex flex-wrap gap-2">
             {CONTRACTED_SERVICES.map((c) => {
               const on = services.has(c.value);
@@ -555,6 +564,7 @@ function EditView({
               );
             })}
           </div>
+          )}
         </div>
       </div>
 
@@ -778,11 +788,19 @@ export default function CompanyDetailsView({
   companyId,
   initial,
   canEdit,
+  canEditServices = canEdit,
+  canEditPause = canEdit,
   pauseInfo,
 }: {
   companyId: string;
   initial: CompanyDetails;
   canEdit: boolean;
+  // Cargo CS: edita as informações, mas os canais contratados (Serviços
+  // contratados) ficam só de leitura e nem são enviados ao salvar (o banco
+  // também recusa mudança vinda de não-admin).
+  canEditServices?: boolean;
+  // "Pausado desde" grava via RPC com gate is_admin; o CS não vê o editar.
+  canEditPause?: boolean;
   pauseInfo: CompanyPauseInfo;
 }) {
   // companyId anexado ao data para as sub-ações (evita passar em todo lugar).
@@ -828,6 +846,7 @@ export default function CompanyDetailsView({
       {editing ? (
         <EditView
           data={data}
+          canEditServices={canEditServices}
           onCancel={() => setEditing(false)}
           onSaved={(next) => {
             setData({ ...next, companyId });
@@ -844,7 +863,7 @@ export default function CompanyDetailsView({
           companyId={companyId}
           pauseInfo={pauseInfo}
           endsOn={data.endsOn}
-          canEdit={canEdit}
+          canEdit={canEditPause}
         />
       )}
     </section>

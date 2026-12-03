@@ -18,6 +18,7 @@ const ROLE_LABEL: Record<string, string> = {
   colaborador: "Colaborador",
   gestor_trafego: "Gestor de Tráfego",
   desenvolvedor: "Desenvolvedor",
+  cs: "Sucesso do Cliente",
   pending: "Pendente",
 };
 

@@ -15,7 +15,7 @@ import UnreadValidationsBadge from "./UnreadValidationsBadge";
 import OpenTicketsBadge from "./OpenTicketsBadge";
 import NotificationBell from "./NotificationBell";
 
-type Role = "admin" | "consultor" | "colaborador" | "gestor_trafego" | "desenvolvedor";
+type Role = "admin" | "consultor" | "colaborador" | "gestor_trafego" | "desenvolvedor" | "cs";
 
 // `validations` liga o badge de validações de listagem não vistas (tela
 // "Validações") no item.
@@ -191,6 +191,14 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
   ],
+  // Sucesso do Cliente: quadro CS (+ Churn), Empresas (central de todas as
+  // empresas, com escrita limitada pela RLS), Agenda e Suporte. Nada mais.
+  cs: [
+    { href: "/admin/sucesso-do-cliente", label: "Sucesso do Cliente", icon: <Icon>{ic.heart}</Icon> },
+    { href: "/admin/empresas", label: "Empresas", icon: <Icon>{ic.building}</Icon> },
+    { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
+    { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
+  ],
 };
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -199,6 +207,7 @@ const ROLE_LABEL: Record<Role, string> = {
   colaborador: "Colaborador",
   gestor_trafego: "Gestor de Tráfego",
   desenvolvedor: "Desenvolvedor",
+  cs: "Sucesso do Cliente",
 };
 
 function bestMatch(pathname: string, items: NavItem[]): string | null {

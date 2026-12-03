@@ -32,6 +32,7 @@ export default async function AgendaPage() {
     "colaborador",
     "gestor_trafego",
     "desenvolvedor",
+    "cs",
   ]);
 
   // Semana atual (BRT, domingo→sábado) — a janela padrão ao abrir. O calendário
@@ -54,7 +55,13 @@ export default async function AgendaPage() {
     <AppShell
       user={{
         name: profile.full_name,
-        role: profile.role as "admin" | "consultor" | "colaborador",
+        role: profile.role as
+          | "admin"
+          | "consultor"
+          | "colaborador"
+          | "gestor_trafego"
+          | "desenvolvedor"
+          | "cs",
         avatarUrl: profile.avatarUrl,
       }}
       title="Agenda"
@@ -63,6 +70,7 @@ export default async function AgendaPage() {
       <Calendar
         currentUserId={profile.id}
         isAdmin={profile.role === "admin"}
+        clientToggleAll={profile.role === "cs"}
         googleConnected={googleConnected}
         directory={directory}
         companies={companies}

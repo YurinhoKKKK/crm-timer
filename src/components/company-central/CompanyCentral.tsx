@@ -83,6 +83,8 @@ export default function CompanyCentral({
   infoHref,
   tasksHref,
   previewHref,
+  canCreateTask = true,
+  canExportHistory = true,
 }: {
   data: CentralData;
   period: PeriodValue;
@@ -93,8 +95,13 @@ export default function CompanyCentral({
   // Base da tela dedicada de tarefas da empresa (drill-down do funil) — muda
   // por painel: /admin/empresas/[id]/tarefas ou /consultor/[companyId]/tarefas.
   tasksHref: string;
-  // "Ver como cliente" (passo 30), também por painel.
-  previewHref: string;
+  // "Ver como cliente" (passo 30), também por painel. Ausente para o cargo CS
+  // (preview é admin/consultor; some o bloco inteiro).
+  previewHref?: string;
+  // false para o cargo CS: tarefas são só leitura.
+  canCreateTask?: boolean;
+  // false para o cargo CS: a exportação do histórico em PDF é admin-only.
+  canExportHistory?: boolean;
 }) {
   const { company, consultants, collaboratorResponsibles, overview: o } = data;
 
@@ -190,8 +197,8 @@ export default function CompanyCentral({
         </div>
       </section>
 
-      {/* Ação: nova tarefa (empresa pré-selecionada) */}
-      {data.collaborators.length > 0 && (
+      {/* Ação: nova tarefa (empresa pré-selecionada). O cargo CS só lê tarefas. */}
+      {canCreateTask && data.collaborators.length > 0 && (
         <NewTaskForm
           companies={[{ id: company.id, name: company.name }]}
           collaborators={data.collaborators}
@@ -410,7 +417,7 @@ export default function CompanyCentral({
 
       {/* 7. Histórico de atividades — carrega SOB DEMANDA (fora do load inicial
           da página), pagina e filtra no banco. Ver CompanyActivityFeed. */}
-      <CompanyActivityFeed companyId={company.id} />
+      <CompanyActivityFeed companyId={company.id} canExport={canExportHistory} />
 
       {/* 8. Acesso do cliente (passos 25 e 30): link + senha do portal externo.
           A GESTÃO é EXCLUSIVA DO ADMIN — a seção inteira (link, senha, gerar,
@@ -418,7 +425,7 @@ export default function CompanyCentral({
           já recusa gerar/ler credencial a outros cargos; aqui a UI acompanha.
           Consultor recebe SOMENTE o "Ver como cliente" — sem seção em volta,
           sem link, sem senha, sem histórico. */}
-      {data.clientAccess.role === "admin" ? (
+      {!previewHref ? null : data.clientAccess.role === "admin" ? (
         <section className="mb-6 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
           <h3 className="mb-1 font-semibold text-fg">Acesso do cliente</h3>
           <p className="mb-4 text-sm text-fg-muted">

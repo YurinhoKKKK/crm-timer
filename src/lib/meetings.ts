@@ -152,6 +152,9 @@ export type MeetingActionsContext = {
   // empresa dele mesmo quando ele não é o criador. Admin usa isAdmin; na central
   // o acesso já implica gestão (lockedCompany).
   managedCompanyIds?: string[];
+  // Cargo CS: pode ocultar/mostrar ao cliente QUALQUER reunião (a RPC
+  // set_meeting_client_hidden aceita o cs desde a 0183).
+  clientToggleAll?: boolean;
 };
 
 // Forma estrutural de uma linha de conflito de horário — o que o aviso do

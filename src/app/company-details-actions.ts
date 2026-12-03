@@ -10,7 +10,6 @@ import {
   todayBRT,
   type CompanyDetails,
   type Cadence,
-  type ContractedService,
   type ProjectModel,
 } from "@/lib/company-details";
 import { loadCompanyPauseInfo } from "@/lib/company-pause";
@@ -80,7 +79,9 @@ export type SaveDetailsInput = {
   mainPain: string;
   about: string;
   closerName: string; // "" | nome do closer (vendedor). Vazio → null.
-  services: string[]; // serviços contratados
+  // Serviços contratados. null = NÃO TOCAR nos canais (cargo CS: a RPC pula o
+  // diff e o banco recusa qualquer mudança vinda de não-admin).
+  services: string[] | null;
 };
 
 export async function saveCompanyDetails(
@@ -143,7 +144,10 @@ export async function saveCompanyDetails(
     };
   }
 
-  const services = input.services.filter((s) => SERVICE_VALUES.has(s));
+  const services =
+    input.services === null
+      ? null
+      : input.services.filter((s) => SERVICE_VALUES.has(s));
 
   // Nome fantasia: trim + teto de 200 (mesmo do intake). Vazio → null.
   const trade = input.tradeName.trim();
@@ -186,7 +190,7 @@ export async function saveCompanyDetails(
     p_system_used: input.systemUsed,
     p_main_pain: input.mainPain,
     p_about: input.about,
-    p_channels: services as ContractedService[],
+    p_channels: services,
     p_closer_name: closer === "" ? null : closer,
   });
   // A RLS recusa (42501) se o usuário não for admin; o check de datas também

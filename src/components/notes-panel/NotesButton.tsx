@@ -31,11 +31,15 @@ export default function NotesButton({
   origin,
   showFullTab = true,
   defaultOpen = false,
+  readOnly = false,
 }: {
   companyId: string;
   companyName: string;
   userId: string;
   isAdmin: boolean;
+  // true para o cargo CS nas Atualizações da empresa: o painel abre só para LER
+  // (sem escrever/editar) — a RLS recusaria de qualquer forma.
+  readOnly?: boolean;
   notesHref: string;
   initialCount: number;
   className?: string;
@@ -107,6 +111,7 @@ export default function NotesButton({
           lockedArea={lockedArea}
           origin={origin}
           showFullTab={showFullTab}
+          readOnly={readOnly}
         />
       )}
     </>

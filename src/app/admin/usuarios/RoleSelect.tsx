@@ -11,6 +11,7 @@ const ROLES: { value: Role; label: string }[] = [
   { value: "consultor", label: "Consultor" },
   { value: "gestor_trafego", label: "Gestor de Tráfego" },
   { value: "desenvolvedor", label: "Desenvolvedor" },
+  { value: "cs", label: "Sucesso do Cliente" },
   { value: "admin", label: "Admin" },
 ];
 

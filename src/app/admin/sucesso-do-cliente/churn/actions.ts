@@ -27,14 +27,14 @@ function classify(err: PgError | null): { error: string | null } {
 
 // Data do churn (AAAA-MM-DD ou null = limpar).
 export async function setChurnDate(id: string, date: string | null) {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("churn_set_date", { p_id: id, p_date: date });
   return classify(error);
 }
 
 // Motivo (só cancelados; a RPC recusa qualquer mudança em finalizado).
 export async function setChurnReason(id: string, reason: ChurnReason) {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("churn_set_reason", { p_id: id, p_reason: reason });
   return classify(error);
 }
@@ -43,7 +43,7 @@ export async function setChurnReason(id: string, reason: ChurnReason) {
 // informado"). Mesma RPC (SECURITY DEFINER), que segue recusando finalizado e
 // registro revertido.
 export async function clearChurnReason(id: string) {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("churn_set_reason", {
     p_id: id,
     p_reason: "nao_informado",
@@ -53,7 +53,7 @@ export async function clearChurnReason(id: string) {
 
 // Vendedor da foto (texto até 200; vazio = limpar).
 export async function setChurnSeller(id: string, text: string | null) {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("churn_set_seller", { p_id: id, p_text: text });
   return classify(error);
 }
@@ -61,7 +61,7 @@ export async function setChurnSeller(id: string, text: string | null) {
 // MRR da foto (decimal em texto "digits.dd" convertido do BR no front; vazio =
 // limpar). NÃO altera company_contract_values.
 export async function setChurnMrr(id: string, text: string | null) {
-  const { supabase } = await guardRole(["admin"]);
+  const { supabase } = await guardRole(["admin", "cs"]);
   const { error } = await supabase.rpc("churn_set_mrr", { p_id: id, p_text: text });
   return classify(error);
 }

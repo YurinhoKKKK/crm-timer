@@ -75,6 +75,7 @@ export default function CompanyGroupsBoard({
   labelCatalog,
   consultores,
   trafficGroups,
+  canManageGroups = true,
 }: {
   companies: CompanyItem[];
   groups: CompanyGroup[];
@@ -85,6 +86,10 @@ export default function CompanyGroupsBoard({
   labelCatalog: Label[]; // catálogo COMPLETO — gerenciado atrás do "Configurar página"
   consultores: SelectOption[];
   trafficGroups: { id: string; name: string }[]; // correspondência no quadro Tráfego
+  // false para o cargo CS: mover empresas entre grupos continua, mas criar/
+  // renomear/excluir grupo, gerir etiquetas e escrever anotações somem (e o
+  // banco recusa de qualquer forma).
+  canManageGroups?: boolean;
 }) {
   const router = useRouter();
 
@@ -415,6 +420,7 @@ export default function CompanyGroupsBoard({
             </>
           )}
         </p>
+        {canManageGroups && (
         <button
           type="button"
           onClick={() => setSettingsOpen((v) => !v)}
@@ -428,9 +434,10 @@ export default function CompanyGroupsBoard({
           </svg>
           {settingsOpen ? "Fechar" : "Configurar página"}
         </button>
+        )}
       </div>
 
-      {settingsOpen && (
+      {canManageGroups && settingsOpen && (
         <div id="empresas-config" className="mb-4 space-y-3">
           <LabelManager labels={labelCatalog} />
           <div className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5">
@@ -484,6 +491,7 @@ export default function CompanyGroupsBoard({
               group={section.group}
               items={section.items}
               viewerId={viewerId}
+              canManageGroups={canManageGroups}
               collapsed={!filtersActive && collapsed.has(section.key)}
               onToggleCollapse={() => toggleCollapse(section.key)}
               selected={selected}
@@ -607,6 +615,7 @@ function GroupSection({
   group,
   items,
   viewerId,
+  canManageGroups,
   collapsed,
   onToggleCollapse,
   selected,
@@ -630,6 +639,7 @@ function GroupSection({
   group: CompanyGroup | null;
   items: CompanyItem[];
   viewerId: string;
+  canManageGroups: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   selected: Set<string>;
@@ -711,8 +721,8 @@ function GroupSection({
       }
       trailing={
         // "Sem grupo" não se renomeia, não se colore, não se reordena, não se
-        // exclui — só o menu dos grupos reais aparece.
-        group ? (
+        // exclui — só o menu dos grupos reais aparece (e só para o admin).
+        group && canManageGroups ? (
           <GroupMenu
             canMoveUp={canMoveUp}
             canMoveDown={canMoveDown}
@@ -738,6 +748,7 @@ function GroupSection({
               key={company.id}
               company={company}
               viewerId={viewerId}
+              notesReadOnly={!canManageGroups}
               selected={selected.has(company.id)}
               onToggle={() => onToggleOne(company.id)}
               onDragStart={onRowDragStart}
@@ -753,6 +764,7 @@ function GroupSection({
 function CompanyRow({
   company,
   viewerId,
+  notesReadOnly,
   selected,
   onToggle,
   onDragStart,
@@ -760,6 +772,8 @@ function CompanyRow({
 }: {
   company: CompanyItem;
   viewerId: string;
+  // CS: o balão de anotações abre só para LER (sem criar/editar/excluir).
+  notesReadOnly: boolean;
   selected: boolean;
   onToggle: () => void;
   onDragStart: (id: string) => void;
@@ -858,7 +872,8 @@ function CompanyRow({
           companyId={company.id}
           companyName={company.name}
           userId={viewerId}
-          isAdmin
+          isAdmin={!notesReadOnly}
+          readOnly={notesReadOnly}
           notesHref={`/admin/empresas/${company.id}?aba=notes`}
           initialCount={company.noteCount}
         />

@@ -209,8 +209,11 @@ export default function ReplyThread({
   mentionContext,
   toggleCheckbox,
   editorStorage,
+  readOnly = false,
 }: {
   userId: string;
+  // Conversa só de leitura (cargo CS nas Atualizações): esconde o "Responder".
+  readOnly?: boolean;
   load: () => Promise<ReplyView[]>;
   insert: (
     parentId: string | null,
@@ -415,14 +418,16 @@ export default function ReplyThread({
                   </span>
                 )}
                 <span className="ml-auto flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => startReply(r.id)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-fg-muted transition hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
-                  >
-                    <Reply size={13} aria-hidden="true" />
-                    Responder
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => startReply(r.id)}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-fg-muted transition hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+                    >
+                      <Reply size={13} aria-hidden="true" />
+                      Responder
+                    </button>
+                  )}
                   {r.authorId === userId && (
                     <button
                       type="button"
@@ -494,7 +499,7 @@ export default function ReplyThread({
         </h4>
         {/* Some só enquanto a composição À CONVERSA (raiz) está aberta logo
             abaixo — nos demais estados o botão continua disponível. */}
-        {composing?.target !== null && (
+        {!readOnly && composing?.target !== null && (
           <button
             type="button"
             onClick={() => startReply(null)}

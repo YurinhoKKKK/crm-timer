@@ -59,6 +59,10 @@ export type CompanyItem = {
 
 const COLLAPSE_KEY = "crm:empresas:grupos-recolhidos";
 
+// Valor-sentinela dos filtros de responsável: "Sem consultor"/"Sem colaborador"
+// (empresas sem NENHUM vínculo daquele papel). Nunca colide com um uuid.
+const SEM_RESPONSAVEL = "__sem__";
+
 // Tela de empresas AGRUPADA (no espírito dos grupos do Monday). Carrega TODAS as
 // empresas (a página impõe .limit() + aviso de corte) e agrupa em seções
 // coloridas, retráteis. Mover empresas: seleção múltipla (obrigatória — funciona
@@ -104,6 +108,7 @@ export default function CompanyGroupsBoard({
   const [search, setSearch] = useState("");
   const [labelFilter, setLabelFilter] = useState<Set<string>>(new Set());
   const [consultantId, setConsultantId] = useState("");
+  const [collaboratorId, setCollaboratorId] = useState("");
 
   // Seleção múltipla.
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -162,21 +167,55 @@ export default function CompanyGroupsBoard({
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
 
   const filtersActive =
-    !!search.trim() || labelFilter.size > 0 || !!consultantId;
+    !!search.trim() || labelFilter.size > 0 || !!consultantId || !!collaboratorId;
+
+  // Opções do filtro de COLABORADOR: quem é colaborador de pelo menos uma
+  // empresa carregada (c.collaborators), em ordem alfabética, mais "Sem
+  // colaborador" no fim (empresas sem nenhum vínculo).
+  const collaboratorOptions = useMemo<SelectOption[]>(() => {
+    const byId = new Map<string, string>();
+    for (const c of items) {
+      for (const p of c.collaborators) {
+        if (!byId.has(p.id)) byId.set(p.id, p.name);
+      }
+    }
+    const opts = Array.from(byId, ([value, label]) => ({ value, label })).sort(
+      (a, b) => a.label.localeCompare(b.label, "pt-BR")
+    );
+    opts.push({ value: SEM_RESPONSAVEL, label: "Sem colaborador" });
+    return opts;
+  }, [items]);
+
+  // Consultores: as opções vêm da página; "Sem consultor" entra no fim.
+  const consultantOptions = useMemo<SelectOption[]>(
+    () => [...consultores, { value: SEM_RESPONSAVEL, label: "Sem consultor" }],
+    [consultores]
+  );
 
   // Filtro sobre TODAS as empresas (antes de agrupar/cortar).
   const filtered = useMemo(() => {
     const q = norm(search.trim());
     return items.filter((c) => {
       if (q && !matchesCompany(q, c.name, c.tradeName)) return false;
-      if (consultantId && !c.consultants.some((x) => x.id === consultantId))
+      if (consultantId === SEM_RESPONSAVEL) {
+        if (c.consultants.length > 0) return false;
+      } else if (consultantId && !c.consultants.some((x) => x.id === consultantId)) {
         return false;
+      }
+      if (collaboratorId === SEM_RESPONSAVEL) {
+        if (c.collaborators.length > 0) return false;
+      } else if (
+        collaboratorId &&
+        !c.collaborators.some((x) => x.id === collaboratorId)
+      ) {
+        return false;
+      }
       if (labelFilter.size > 0) {
         if (!c.labels.some((l) => labelFilter.has(l.id))) return false;
       }
       return true;
     });
-  }, [items, search, consultantId, labelFilter]);
+  }, [items, search, consultantId, collaboratorId, labelFilter]);
 
   const sections = useMemo(
     () => groupCompanies(filtered, localGroups),
@@ -350,9 +389,16 @@ export default function CompanyGroupsBoard({
             onChange={setConsultantId}
             allLabel="Todos os consultores"
             ariaLabel="Filtrar por consultor responsável"
-            options={consultores}
+            options={consultantOptions}
           />
         )}
+        <SelectFilter
+          value={collaboratorId}
+          onChange={setCollaboratorId}
+          allLabel="Todos os colaboradores"
+          ariaLabel="Filtrar por colaborador responsável"
+          options={collaboratorOptions}
+        />
       </FilterBar>
 
       {inUseLabels.length > 0 && (
@@ -391,6 +437,7 @@ export default function CompanyGroupsBoard({
                 setSearch("");
                 setLabelFilter(new Set());
                 setConsultantId("");
+                setCollaboratorId("");
               }}
               className="ml-1 rounded-full border border-line px-3 py-1 text-xs font-medium text-fg-muted transition hover:border-risd/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
             >

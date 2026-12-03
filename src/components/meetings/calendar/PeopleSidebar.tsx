@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Avatar from "@/components/Avatar";
 import { SearchBox, norm } from "@/components/ListControls";
 import { personColor } from "@/lib/meeting-colors";
+import { shortPersonNameMap } from "@/lib/person-name";
 import type { DirectoryUser } from "@/lib/meetings";
 
 // Idade da agenda importada de cada pessoa (B15/0174): "há X" sob o nome quando
@@ -49,6 +50,10 @@ export default function PeopleSidebar({
 }) {
   const [query, setQuery] = useState("");
   const q = norm(query.trim());
+
+  // Nome curto por pessoa (primeiro + último, desempatado na lista); o painel é
+  // estreito e o nome completo fica no title. A BUSCA segue pelo nome completo.
+  const shortNames = useMemo(() => shortPersonNameMap(people), [people]);
 
   // "Eu" sempre no topo; o resto em ordem alfabética (já vem assim do diretório).
   const ordered = [...people].sort((a, b) => {
@@ -126,8 +131,11 @@ export default function PeopleSidebar({
                     className="h-4 w-4 shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
                   />
                   <Avatar name={u.name} url={u.avatarUrl} size={24} />
-                  <span className="min-w-0 flex-1 truncate text-sm text-fg">
-                    {u.name}
+                  <span
+                    title={u.name}
+                    className="min-w-0 flex-1 truncate text-sm text-fg"
+                  >
+                    {shortNames.get(u.id) ?? u.name}
                     {u.id === currentUserId && (
                       <span className="text-fg-subtle"> (você)</span>
                     )}

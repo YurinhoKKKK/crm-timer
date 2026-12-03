@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -9,6 +16,7 @@ import type { CompanyNoteView, NoteAttachmentMeta } from "@/lib/notes";
 import type { NoteArea } from "@/lib/types";
 import { createClient } from "@/lib/supabase-browser";
 import { syncMentions } from "@/lib/mention-actions";
+import { shortPersonNameMap } from "@/lib/person-name";
 import Avatar from "@/components/Avatar";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Lightbox from "@/components/Lightbox";
@@ -125,6 +133,16 @@ export default function NotesPanel({
     images: string[];
     index: number;
   } | null>(null);
+
+  // Nome curto por autor (primeiro + último, desempatado entre os autores
+  // carregados); o nome completo segue no title.
+  const authorShortNames = useMemo(
+    () =>
+      shortPersonNameMap(
+        notes.map((n) => ({ id: n.authorId, name: n.authorName }))
+      ),
+    [notes]
+  );
 
   // Gate de confirmação de "visível ao cliente": o save do editor espera esta
   // promessa; confirmar resolve true, cancelar/fechar resolve false.
@@ -434,13 +452,16 @@ export default function NotesPanel({
                   ) : (
                     <>
                       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-fg">
+                        <span
+                          title={n.authorName}
+                          className="inline-flex items-center gap-1.5 font-medium text-fg"
+                        >
                           <Avatar
                             name={n.authorName}
                             url={n.authorAvatarUrl}
                             size={22}
                           />
-                          {n.authorName}
+                          {authorShortNames.get(n.authorId) ?? n.authorName}
                         </span>
                         <span className="text-fg-subtle">
                           em {formatDateTime(n.createdAtISO)}

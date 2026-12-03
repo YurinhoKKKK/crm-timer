@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Avatar from "@/components/Avatar";
 import CopyLinkButton from "@/components/CopyLinkButton";
+import { shortPersonNameMap } from "@/lib/person-name";
 import MeetingTimerControl from "./MeetingTimerControl";
 import MeetingForm, { type MeetingInitial } from "./MeetingForm";
 import {
@@ -109,6 +110,14 @@ export default function MeetingCard({
     for (const u of ctx.directory) map.set(u.id, u.name);
     return map;
   }, [m.creator, m.participants, ctx.directory]);
+
+  // Nome curto por id para os CHIPS de participante (primeiro + último,
+  // desempatado sobre o diretório inteiro); o completo fica no title.
+  const shortNames = useMemo(
+    () =>
+      shortPersonNameMap([...ctx.directory, m.creator, ...m.participants]),
+    [ctx.directory, m.creator, m.participants]
+  );
 
   // Status a exibir: a própria resposta recém-enviada (myResp) vence para o
   // usuário atual; senão o vivo (após "Atualizar status"); senão o do props.
@@ -369,11 +378,15 @@ export default function MeetingCard({
                   return (
                     <span
                       key={p.id}
-                      title={resp ? MEETING_RESPONSE_LABEL[resp] : undefined}
+                      title={
+                        resp
+                          ? `${p.name} · ${MEETING_RESPONSE_LABEL[resp]}`
+                          : p.name
+                      }
                       className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pl-0.5 pr-2 text-xs text-fg-muted"
                     >
                       <Avatar name={p.name} url={p.avatarUrl} size={18} />
-                      {p.name}
+                      {shortNames.get(p.id) ?? p.name}
                       <StatusDot response={resp} />
                     </span>
                   );

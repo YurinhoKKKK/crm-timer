@@ -11,6 +11,7 @@ import type { NoteArea } from "@/lib/types";
 import { NOTE_AREAS, lockedAreasForOrigin } from "@/lib/note-areas";
 import { createClient } from "@/lib/supabase-browser";
 import { syncMentions } from "@/lib/mention-actions";
+import { shortPersonNameMap } from "@/lib/person-name";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Lightbox from "@/components/Lightbox";
 import Avatar from "@/components/Avatar";
@@ -130,6 +131,16 @@ export default function CompanyNotes({
         NOTES_PERIOD_CONFIG
       ),
     [searchParams]
+  );
+
+  // Nome curto por autor (primeiro + último, desempatado entre os autores da
+  // lista); o nome completo segue no title e no filtro de autor.
+  const authorShortNames = useMemo(
+    () =>
+      shortPersonNameMap(
+        notes.map((n) => ({ id: n.authorId, name: n.authorName }))
+      ),
+    [notes]
   );
 
   // Pré-processa uma vez por carga: texto puro para busca + flags de conteúdo.
@@ -409,13 +420,16 @@ export default function CompanyNotes({
               ) : (
                 <>
                   <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-fg">
+                    <span
+                      title={n.authorName}
+                      className="inline-flex items-center gap-1.5 font-medium text-fg"
+                    >
                       <Avatar
                         name={n.authorName}
                         url={n.authorAvatarUrl}
                         size={22}
                       />
-                      {n.authorName}
+                      {authorShortNames.get(n.authorId) ?? n.authorName}
                     </span>
                     <span className="text-fg-subtle">
                       em {formatDateTime(n.createdAtISO)}

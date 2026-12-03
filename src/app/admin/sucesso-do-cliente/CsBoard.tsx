@@ -8,7 +8,7 @@ import { matchesCompany, tradeHint } from "@/lib/company-name";
 import GroupSection from "@/components/company-groups/GroupSection";
 import { groupCompanies, type CompanyGroup } from "@/lib/company-groups";
 import AnchoredPopover from "@/components/AnchoredPopover";
-import { WrenchIcon } from "@/components/ResponsibleChips";
+import { BriefcaseIcon, WrenchIcon } from "@/components/ResponsibleChips";
 import {
   formatBRL,
   brToDecimalString,
@@ -36,9 +36,11 @@ import NotesButton from "@/components/notes-panel/NotesButton";
 import { csNotesSource } from "@/components/notes-panel/notes-source";
 import { formatProjectTime } from "@/lib/contract-time";
 import BoardGrid, { type BoardColumn } from "@/components/board/BoardGrid";
+import { shortPersonNameMap } from "@/lib/person-name";
 
 // Responsável (consultor, colaborador ou AMBOS na mesma empresa) + seu NPS
-// individual naquela empresa. O rótulo do papel vai SEMPRE em texto.
+// individual naquela empresa. O papel aparece como ÍCONE no chip (chave inglesa
+// = colaborador, maleta = consultor, os dois = ambos); por extenso só no title.
 export type Responsible = {
   id: string;
   name: string;
@@ -164,6 +166,9 @@ type CellCtx = {
     monthly: string | null
   ) => void;
   setLabel: (row: CsRow, which: LabelKey, on: boolean) => void;
+  // id -> nome curto (primeiro + último, desempatado) de TODOS os responsáveis
+  // do quadro. O nome completo segue no title do chip.
+  shortNames: Map<string, string>;
   // ids das etiquetas ALERTA/RISCO (null = catálogo sem a etiqueta → toggle off).
   alertaId: string | null;
   riscoId: string | null;
@@ -258,29 +263,31 @@ function PersonChip({ row, person, ctx }: { row: CsRow; person: Responsible; ctx
   const statusTitle = person.status
     ? ` · ${CS_STATUS_META[person.status].selectLabel}`
     : " · Sem NPS";
+  const displayName = ctx.shortNames.get(person.id) ?? person.name;
   return (
     <>
-      {/* Chip 100% da largura da célula: nome (flex, reticências) | papel | NPS
-          individual (mini-chip à direita, largura mínima = maior rótulo), para
-          os status alinharem numa coluna visual entre pessoas e linhas. */}
+      {/* Chip 100% da largura da célula: ícone(s) do papel | nome curto (flex,
+          reticências) | NPS individual (mini-chip à direita, largura mínima =
+          maior rótulo), para os status alinharem numa coluna visual. O papel
+          por extenso e o nome completo ficam no title. */}
       <button
         ref={ref}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${person.name} — ${rl}${statusTitle}`}
+        title={`${person.name} · ${rl}${statusTitle}`}
         className="flex w-full min-w-0 items-center gap-2 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-xs text-fg transition hover:ring-2 hover:ring-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
       >
-        {/* Marca de COLABORADOR (chave inglesa) — mesma do ResponsibleChips, para
-            coerência. Aparece em 'colaborador' e 'ambos'. */}
+        {/* Papel como ÍCONE: maleta = consultor, chave inglesa = colaborador
+            (mesma marca do ResponsibleChips); 'ambos' mostra os dois. */}
+        {person.role !== "colaborador" && (
+          <BriefcaseIcon className="h-3 w-3 shrink-0 text-fg-subtle" />
+        )}
         {person.role !== "consultor" && (
           <WrenchIcon className="h-3 w-3 shrink-0 text-violet-600 dark:text-violet-300" />
         )}
-        <span className="min-w-0 flex-1 truncate text-left font-medium">{person.name}</span>
-        <span className="shrink-0 whitespace-nowrap text-[10px] font-medium uppercase tracking-wide text-fg-subtle">
-          {rl}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-left font-medium">{displayName}</span>
         <span
           style={{ minWidth: "4.5rem" }}
           className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-center text-[10px] font-medium ${
@@ -896,9 +903,17 @@ export default function CsBoard({
     ? sections.filter((s) => s.items.length > 0)
     : sections;
 
+  // Nomes curtos dos responsáveis do quadro inteiro (desempate global, para a
+  // mesma pessoa aparecer igual em todas as linhas).
+  const shortNames = useMemo(
+    () => shortPersonNameMap(rows.flatMap((r) => r.responsibles)),
+    [rows]
+  );
+
   const ctx: CellCtx = {
     userId,
     tradeByCompany,
+    shortNames,
     onOpenCompany: openCompany,
     openingId,
     setCompanyNps: doSetCompanyNps,

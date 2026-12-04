@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { guardRole } from "@/components/guardRole";
+import { hydrateTaskHtmlForEdit } from "@/lib/task-content";
 import AppShell from "@/components/AppShell";
 import type { TaskTemplate } from "@/lib/types";
 import CreatorMeta from "@/components/CreatorMeta";
@@ -30,7 +31,7 @@ export default async function TarefaDetailPage({
     supabase
       .from("task_templates")
       .select(
-        "id, title, description, instructions, company_id, collaborator_id, kind, due_time, weekdays, start_date, end_date, active, created_by, created_at, standard_task_id, template_type, listing_needs_margin, listing_tax_rate, listing_marketplaces"
+        "id, title, description, description_attachments, instructions, company_id, collaborator_id, kind, due_time, weekdays, start_date, end_date, active, created_by, created_at, standard_task_id, template_type, listing_needs_margin, listing_tax_rate, listing_marketplaces"
       )
       .eq("id", id)
       .maybeSingle(),
@@ -50,6 +51,14 @@ export default async function TarefaDetailPage({
 
   const template = templateData as TaskTemplate | null;
   if (!template) notFound();
+
+  // Imagens embutidas chegam como referência (sem token); o editor precisa de
+  // um src real — assina curto (1h) só para esta edição. A gravação volta a
+  // guardar apenas a referência (sanitizador remove o token).
+  template.description = await hydrateTaskHtmlForEdit(
+    supabase,
+    template.description
+  );
 
   const companies: Option[] = ((companiesData as CompanyRow[]) ?? []).map((c) => ({
     id: c.id,
@@ -104,6 +113,7 @@ export default async function TarefaDetailPage({
           </div>
           {labels.length > 0 && <LabelChips labels={labels} className="mb-4" />}
           <TaskEditor
+            userId={profile.id}
             template={template}
             companies={companies}
             collaborators={collaborators}

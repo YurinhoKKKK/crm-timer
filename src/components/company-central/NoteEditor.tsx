@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type MutableRefObject,
   type ReactNode,
 } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
@@ -65,11 +66,23 @@ const MAX_IMAGE_MB = 5;
 // (note-images/note-files) com URL pública. Atualizações do CS: bucket PRIVADO
 // admin-only (cs-note-files) com URL ASSINADA — a imagem embutida no HTML só é
 // vista por quem alcança a nota (admins, pela RLS de cs_notes).
+//
+// pathPrefix (opcional): quando presente, o caminho do upload vira
+// {pathPrefix}/{uuid}/{nome-do-arquivo} em vez de {userId}/{uuid}.{ext}.
+// Usado pelos anexos de TAREFA (bucket task-files), cuja policy valida o
+// primeiro segmento como o company_id da empresa.
 export type EditorStorage = {
   imagesBucket: string;
   filesBucket: string;
   signed: boolean;
+  pathPrefix?: string;
 };
+
+// Controle da sessão de uploads para o modo EMBUTIDO (editor dentro de um
+// formulário maior): o pai chama discard() ao cancelar (apaga do Storage o que
+// subiu nesta edição) e commit() após salvar (os uploads passam a pertencer ao
+// registro).
+export type EditorUploadSession = { discard: () => void; commit: () => void };
 
 const DEFAULT_STORAGE: EditorStorage = {
   imagesBucket: "note-images",
@@ -77,9 +90,12 @@ const DEFAULT_STORAGE: EditorStorage = {
   signed: false,
 };
 
-// Expiração longa para a URL assinada da imagem embutida no HTML (o conteúdo
-// persiste). ~10 anos.
-const SIGNED_IMAGE_TTL = 315360000;
+// Expiração CURTA para a URL assinada da imagem embutida: ela serve só para a
+// PRÉVIA no editor. O que vai ao banco é a referência ao arquivo
+// (data-storage-path) — o sanitizador no servidor extrai o caminho desta URL e
+// remove o token (lib/notes.ts); a leitura re-assina a cada exibição. Um token
+// longo no HTML seria um link portador de anos, anulando o bucket privado.
+const SIGNED_IMAGE_TTL = 3600;
 
 // Os formatos aceitos como anexo (documentos, áudio e comprimidos, além das
 // imagens que vão inline), o `accept` do input e a validação de tipo/tamanho
@@ -266,6 +282,18 @@ export default function NoteEditor({
   // de rolagem começa logo abaixo do próprio cabeçalho, deve ser "0px" — senão
   // sobra um vão morto acima da barra e o cursor nasce atrás dela.
   toolbarOffset = "60px",
+  // Modo EMBUTIDO: o editor vive dentro de um formulário maior (ex.: descrição
+  // da tarefa). Sem rodapé de salvar/cancelar — o pai lê o conteúdo via
+  // onChange/onAttachmentsChange e controla a sessão de uploads por
+  // uploadSessionRef. onSave/onCancel são ignorados.
+  embedded = false,
+  onChange,
+  onAttachmentsChange,
+  onUploadingChange,
+  uploadSessionRef,
+  // Enquanto preenchido, uploads ficam BLOQUEADOS e o motivo aparece como aviso
+  // (ex.: "Escolha a empresa antes de anexar"). Texto digitado segue livre.
+  uploadsDisabledReason = null,
   onSave,
   onCancel,
 }: {
@@ -284,13 +312,19 @@ export default function NoteEditor({
   showAreas?: boolean;
   mentionContext?: MentionContext;
   toolbarOffset?: string;
-  onSave: (
+  embedded?: boolean;
+  onChange?: (html: string, isEmpty: boolean) => void;
+  onAttachmentsChange?: (attachments: NoteAttachmentMeta[]) => void;
+  onUploadingChange?: (uploading: boolean) => void;
+  uploadSessionRef?: MutableRefObject<EditorUploadSession | null>;
+  uploadsDisabledReason?: string | null;
+  onSave?: (
     html: string,
     visibleToClient: boolean,
     attachments: NoteAttachmentMeta[],
     areas: NoteArea[]
   ) => Promise<{ error?: string | null } | void>;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const [visible, setVisible] = useState(initialVisible);
   // As áreas travadas entram sempre (mesmo que não estejam em initialAreas, ex.:
@@ -312,6 +346,21 @@ export default function NoteEditor({
   // Arquivos subidos NESTA edição (ainda não salvos na anotação): se o usuário
   // remover o chip ou cancelar, dá para apagar do Storage sem quebrar nada.
   const newPathsRef = useRef<Set<string>>(new Set());
+  // Imagens subidas NESTA edição (src no documento → caminho no Storage): ao
+  // cancelar/descartar, também saem do Storage (não viram órfãs).
+  const newImagesRef = useRef<Map<string, string>>(new Map());
+  // Callbacks do modo embutido em refs — o editor TipTap é criado uma vez.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onAttachmentsChangeRef = useRef(onAttachmentsChange);
+  onAttachmentsChangeRef.current = onAttachmentsChange;
+  const uploadsDisabledRef = useRef(uploadsDisabledReason);
+  uploadsDisabledRef.current = uploadsDisabledReason;
+  // O destino dos uploads por REF: os handlers de colar/arrastar do TipTap são
+  // criados uma única vez e capturariam o storage do primeiro render — nas
+  // tarefas o pathPrefix (empresa) muda depois que o editor já existe.
+  const storageRef = useRef(storage);
+  storageRef.current = storage;
   // Pessoas marcáveis no contexto (buscadas do servidor uma vez). O seletor de
   // @ lê deste ref, então a lista carregar depois não obriga a recriar o editor.
   const mentionUsersRef = useRef<MentionUser[]>([]);
@@ -339,11 +388,39 @@ export default function NoteEditor({
     };
   }, [mentionContext]);
 
+  // Nome seguro para a chave do Storage (mantém a extensão e algo legível).
+  function safeStorageName(name: string): string {
+    const dot = name.lastIndexOf(".");
+    const base =
+      (dot > 0 ? name.slice(0, dot) : name)
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .replace(/[^a-zA-Z0-9._-]+/g, "_")
+        .slice(0, 80) || "arquivo";
+    const ext =
+      dot > 0 ? name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+    return ext ? `${base}.${ext}` : base;
+  }
+
+  // Caminho do upload: com pathPrefix (tarefas) é {prefix}/{uuid}/{arquivo} —
+  // a policy do bucket valida o primeiro segmento. Sem prefixo, o padrão das
+  // anotações: pasta do próprio usuário.
+  function buildUploadPath(fileName: string, fallbackExt: string): string {
+    if (storageRef.current.pathPrefix) {
+      return `${storageRef.current.pathPrefix}/${crypto.randomUUID()}/${safeStorageName(fileName)}`;
+    }
+    return `${userId}/${crypto.randomUUID()}.${fallbackExt}`;
+  }
+
   // Sobe a imagem para o Storage e insere no documento (na seleção atual ou,
   // no arrastar-e-soltar, na posição do cursor de drop). Usada pelo botão,
   // pelo Ctrl+V e pelo drag-and-drop.
   async function uploadAndInsert(file: File, view: EditorView, pos?: number) {
     if (!file.type.startsWith("image/")) return;
+    if (uploadsDisabledRef.current) {
+      setImgError(uploadsDisabledRef.current);
+      return;
+    }
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
       setImgError(`A imagem deve ter no máximo ${MAX_IMAGE_MB} MB.`);
       return;
@@ -352,10 +429,9 @@ export default function NoteEditor({
     try {
       const supabase = createClient();
       const ext = (file.name.split(".").pop() || "png").toLowerCase();
-      // Pasta do próprio usuário — exigido pela política do bucket.
-      const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+      const path = buildUploadPath(file.name, ext);
       const { error: upError } = await supabase.storage
-        .from(storage.imagesBucket)
+        .from(storageRef.current.imagesBucket)
         .upload(path, file, { contentType: file.type || undefined });
       if (upError) {
         setImgError(`Falha ao enviar a imagem: ${upError.message}`);
@@ -364,19 +440,20 @@ export default function NoteEditor({
       // Bucket privado (CS): URL ASSINADA (longa) embutida no HTML. Público: URL
       // pública direta.
       let src: string | null = null;
-      if (storage.signed) {
+      if (storageRef.current.signed) {
         const { data } = await supabase.storage
-          .from(storage.imagesBucket)
+          .from(storageRef.current.imagesBucket)
           .createSignedUrl(path, SIGNED_IMAGE_TTL);
         src = data?.signedUrl ?? null;
       } else {
-        src = supabase.storage.from(storage.imagesBucket).getPublicUrl(path).data
+        src = supabase.storage.from(storageRef.current.imagesBucket).getPublicUrl(path).data
           .publicUrl;
       }
       if (!src) {
         setImgError("Falha ao gerar o endereço da imagem.");
         return;
       }
+      newImagesRef.current.set(src, path);
       const node = view.state.schema.nodes.image.create({ src });
       const tr =
         pos != null
@@ -392,6 +469,10 @@ export default function NoteEditor({
   // extensão + MIME tolerante), sobe no bucket de arquivos e adiciona aos
   // metadados da anotação (gravados no salvar).
   async function uploadAttachment(file: File) {
+    if (uploadsDisabledRef.current) {
+      setImgError(uploadsDisabledRef.current);
+      return;
+    }
     const check = checkAttachment(file);
     if (!check.ok) {
       setImgError(check.message);
@@ -401,9 +482,9 @@ export default function NoteEditor({
     setUploading((n) => n + 1);
     try {
       const supabase = createClient();
-      const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+      const path = buildUploadPath(file.name, ext);
       const { error: upError } = await supabase.storage
-        .from(storage.filesBucket)
+        .from(storageRef.current.filesBucket)
         .upload(path, file, { contentType: file.type || undefined });
       if (upError) {
         setImgError(`Falha ao enviar o documento: ${upError.message}`);
@@ -424,18 +505,33 @@ export default function NoteEditor({
     // Subiu agora e ainda não foi salvo: pode apagar do Storage sem risco.
     if (newPathsRef.current.has(path)) {
       newPathsRef.current.delete(path);
-      void createClient().storage.from(storage.filesBucket).remove([path]);
+      void createClient().storage.from(storageRef.current.filesBucket).remove([path]);
     }
   }
 
-  function handleCancel() {
-    // Descarta os uploads desta edição (ficariam órfãos no Storage).
-    const orphans = Array.from(newPathsRef.current);
-    if (orphans.length > 0) {
-      void createClient().storage.from(storage.filesBucket).remove(orphans);
+  // Descarta do Storage TODOS os uploads desta edição (arquivos E imagens) —
+  // cancelamento os deixaria órfãos.
+  function discardFreshUploads() {
+    const files = Array.from(newPathsRef.current);
+    if (files.length > 0) {
+      void createClient().storage.from(storageRef.current.filesBucket).remove(files);
       newPathsRef.current.clear();
     }
-    onCancel();
+    const images = Array.from(newImagesRef.current.values());
+    if (images.length > 0) {
+      void createClient().storage.from(storageRef.current.imagesBucket).remove(images);
+      newImagesRef.current.clear();
+    }
+  }
+
+  function commitFreshUploads() {
+    newPathsRef.current.clear();
+    newImagesRef.current.clear();
+  }
+
+  function handleCancel() {
+    discardFreshUploads();
+    onCancel?.();
   }
 
   const editor = useEditor({
@@ -443,6 +539,10 @@ export default function NoteEditor({
     // toolbar refletindo a formatação sob o cursor.
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
+    // Modo embutido: o pai acompanha o conteúdo a cada mudança.
+    onUpdate: ({ editor: e }) => {
+      onChangeRef.current?.(e.getHTML(), e.isEmpty);
+    },
     extensions: [
       StarterKit.configure({ link: false }),
       Link.configure({
@@ -514,6 +614,69 @@ export default function NoteEditor({
     },
   });
 
+  // Modo embutido: entrega ao pai o controle da sessão de uploads (descartar ao
+  // cancelar, confirmar após salvar). Reatribuído a cada render para fechar
+  // sobre o storage atual.
+  useEffect(() => {
+    if (!uploadSessionRef) return;
+    uploadSessionRef.current = {
+      discard: discardFreshUploads,
+      commit: commitFreshUploads,
+    };
+    return () => {
+      uploadSessionRef.current = null;
+    };
+  });
+
+  // Modo embutido: avisa o pai quando a lista de anexos muda.
+  useEffect(() => {
+    onAttachmentsChangeRef.current?.(attachments);
+  }, [attachments]);
+
+  // Modo embutido: o pai desabilita o próprio salvar enquanto há upload.
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  onUploadingChangeRef.current = onUploadingChange;
+  useEffect(() => {
+    onUploadingChangeRef.current?.(uploading > 0);
+  }, [uploading]);
+
+  // O prefixo de caminho mudou (ex.: trocaram a EMPRESA da tarefa no meio do
+  // preenchimento): os uploads desta edição pertencem à pasta da empresa
+  // anterior e seriam ilegíveis para quem só alcança a nova. Remove do
+  // documento e do Storage, avisando. Texto digitado fica intacto.
+  const prevPrefixRef = useRef(storage.pathPrefix);
+  useEffect(() => {
+    const prev = prevPrefixRef.current;
+    prevPrefixRef.current = storage.pathPrefix;
+    if (prev === storage.pathPrefix) return;
+    const hadUploads =
+      newPathsRef.current.size > 0 || newImagesRef.current.size > 0;
+    if (!hadUploads) return;
+
+    const srcs = new Set(newImagesRef.current.keys());
+    if (editor && srcs.size > 0) {
+      const { state } = editor;
+      const tr = state.tr;
+      const ranges: { from: number; to: number }[] = [];
+      state.doc.descendants((node, pos) => {
+        if (node.type.name === "image" && srcs.has(node.attrs.src as string)) {
+          ranges.push({ from: pos, to: pos + node.nodeSize });
+        }
+      });
+      for (const r of ranges.reverse()) tr.delete(r.from, r.to);
+      if (ranges.length > 0) editor.view.dispatch(tr);
+    }
+    const freshFiles = new Set(newPathsRef.current);
+    if (freshFiles.size > 0) {
+      setAttachments((list) => list.filter((a) => !freshFiles.has(a.path)));
+    }
+    discardFreshUploads();
+    setImgError(
+      "A empresa mudou: os arquivos anexados foram descartados. Anexe novamente."
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storage.pathPrefix, editor]);
+
   function openLinkMenu() {
     if (!editor) return;
     if (menu === "link") {
@@ -550,7 +713,7 @@ export default function NoteEditor({
   }
 
   async function handleSave() {
-    if (!editor || busy) return;
+    if (!editor || busy || !onSave) return;
     if (editor.isEmpty) {
       setSaveError("Escreva algo antes de salvar.");
       return;
@@ -570,7 +733,7 @@ export default function NoteEditor({
         setSaveError(res.error);
       } else {
         // Salvou: os uploads desta edição agora pertencem à anotação.
-        newPathsRef.current.clear();
+        commitFreshUploads();
       }
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Não foi possível salvar.");
@@ -1084,7 +1247,9 @@ export default function NoteEditor({
         </div>
       )}
 
-      {/* Rodapé: visibilidade + ações */}
+      {/* Rodapé: visibilidade + ações. No modo embutido o formulário pai é quem
+          salva/cancela, então o rodapé some. */}
+      {!embedded && (
       <div className="flex flex-wrap items-center gap-3 border-t border-line px-3 py-2.5">
         {showClientVisibility && (
           <label className="flex cursor-pointer items-center gap-2 text-sm text-fg">
@@ -1121,6 +1286,7 @@ export default function NoteEditor({
           </button>
         </div>
       </div>
+      )}
 
       {saveError && (
         <p className="px-3 pb-3 text-sm text-red-600 dark:text-red-400">

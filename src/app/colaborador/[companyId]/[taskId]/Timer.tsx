@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { TaskStatus, ListingMarketplace } from "@/lib/types";
 import type { ListingBrandRef, ListingResultView } from "@/lib/listing";
 import ListingResultsView from "@/components/ListingResultsView";
 import MarketplaceBadge from "@/components/MarketplaceBadge";
+import TaskRichEditor from "@/components/TaskRichEditor";
+import TaskRichContent from "@/components/TaskRichContent";
+import type { EditorUploadSession } from "@/components/company-central/NoteEditor";
+import type { NoteAttachmentMeta } from "@/lib/notes";
+import type { TaskRichView } from "@/lib/task-content";
+import { buildTaskMediaList } from "@/lib/task-files";
+import { htmlToPlainText } from "@/lib/html-text";
 import {
   TIMER_SYNC_EVENT,
   emitTimerSync,
@@ -28,21 +35,26 @@ function comboKey(brandId: string, mk: ListingMarketplace): string {
 }
 
 export default function Timer({
+  userId,
   taskId,
   companyId,
   status,
   totalSeconds,
   openStartedAt,
-  completionNote,
+  completionView,
   listing,
   listingResults,
 }: {
+  // Quem executa (para o editor rich text do resumo).
+  userId: string;
   taskId: string;
   companyId: string;
   status: TaskStatus;
   totalSeconds: number;
   openStartedAt: string | null;
-  completionNote: string | null;
+  // Resumo da finalização PRONTO para exibir (HTML sanitizado + anexos com URL
+  // assinada, ou texto puro antigo) — montado no servidor.
+  completionView: TaskRichView | null;
   // Quando presente, a tarefa é uma LISTAGEM: a finalização captura os links por
   // combinação marca × marketplace (passo 22.1), não o resumo simples.
   listing?: { brands: ListingBrandRef[]; marketplaces: ListingMarketplace[] } | null;
@@ -61,7 +73,18 @@ export default function Timer({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  // Resumo rich text (NoteEditor embutido): HTML + anexos + sessão de uploads
+  // (cancelar a finalização descarta os uploads do Storage).
   const [note, setNote] = useState("");
+  const [noteEmpty, setNoteEmpty] = useState(true);
+  const [noteAttachments, setNoteAttachments] = useState<NoteAttachmentMeta[]>(
+    []
+  );
+  const [noteUploading, setNoteUploading] = useState(false);
+  const noteSessionRef = useRef<EditorUploadSession | null>(null);
+  // Texto do resumo recém-enviado (exibição imediata até o refresh trazer a
+  // view completa do servidor).
+  const [justFinishedText, setJustFinishedText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   // Decisão 5 / ajuste 4: iniciar a tarefa encerra o timer de reunião aberto —
@@ -167,20 +190,32 @@ export default function Timer({
     startTransition(() => router.refresh());
   }
 
+  // Limite do envio ao WhatsApp: até 10 mídias (imagens do texto + arquivos).
+  const mediaCount = buildTaskMediaList(note, noteAttachments).length;
+
   async function handleFinish(send: boolean) {
     setError(null);
     setWarning(null);
+    if (send && mediaCount > 10) {
+      setError(
+        `São ${mediaCount} anexos; o envio ao WhatsApp aceita até 10. Remova anexos ou finalize sem envio.`
+      );
+      return;
+    }
     setBusy(true);
     const {
       error: err,
       totalSeconds: total,
       warning: warn,
-    } = await finishTask(taskId, companyId, note, send);
+    } = await finishTask(taskId, companyId, note, noteAttachments, send);
     setBusy(false);
     if (err) {
       setError(err);
       return;
     }
+    // Finalizou: os uploads do resumo pertencem à tarefa.
+    noteSessionRef.current?.commit();
+    setJustFinishedText(htmlToPlainText(note));
     if (typeof total === "number") setBase(total);
     setStartedAtMs(null);
     setLocalStatus("finalizada");
@@ -193,6 +228,12 @@ export default function Timer({
   async function handleFinishListing(send: boolean) {
     setError(null);
     setWarning(null);
+    if (send && mediaCount > 10) {
+      setError(
+        `São ${mediaCount} anexos; o envio ao WhatsApp aceita até 10. Remova anexos ou finalize sem envio.`
+      );
+      return;
+    }
     const results: ListingResultInput[] = combos.map((c) =>
       notDoneByKey[c.key]
         ? {
@@ -213,12 +254,21 @@ export default function Timer({
       error: err,
       totalSeconds: total,
       warning: warn,
-    } = await finishListingTask(taskId, companyId, results, note, send);
+    } = await finishListingTask(
+      taskId,
+      companyId,
+      results,
+      note,
+      noteAttachments,
+      send
+    );
     setBusy(false);
     if (err) {
       setError(err);
       return;
     }
+    noteSessionRef.current?.commit();
+    setJustFinishedText(htmlToPlainText(note));
     if (typeof total === "number") setBase(total);
     setStartedAtMs(null);
     setLocalStatus("finalizada");
@@ -257,16 +307,26 @@ export default function Timer({
         {finalized && isListing && listingResults && listingResults.length > 0 && (
           <ListingResultsView results={listingResults} className="mt-4" />
         )}
-        {finalized && (completionNote || note) && (
-          <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-fg-subtle">
-              Resumo
-            </p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-fg">
-              {completionNote || note}
-            </p>
-          </div>
-        )}
+        {finalized &&
+          (completionView?.html ||
+            completionView?.text ||
+            (completionView?.attachments.length ?? 0) > 0 ||
+            justFinishedText) && (
+            <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-fg-subtle">
+                Resumo
+              </p>
+              <div className="mt-1">
+                {completionView ? (
+                  <TaskRichContent view={completionView} />
+                ) : (
+                  <p className="whitespace-pre-wrap text-sm text-fg">
+                    {justFinishedText}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         {warning && (
           <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
             {warning}
@@ -440,26 +500,28 @@ export default function Timer({
               })}
             </ul>
 
-            <label
-              htmlFor="listing-note"
-              className="mb-1.5 mt-4 block text-sm font-medium text-fg"
-            >
+            <p className="mb-1.5 mt-4 block text-sm font-medium text-fg">
               Resumo <span className="text-fg-subtle">(opcional)</span>
-            </label>
-            <textarea
-              id="listing-note"
-              rows={3}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
+            </p>
+            <TaskRichEditor
+              userId={userId}
+              companyId={companyId}
               placeholder="Observações (opcional)…"
-              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg shadow-sm transition placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              toolbarOffset="0px"
+              onChange={(html, isEmpty) => {
+                setNote(isEmpty ? "" : html);
+                setNoteEmpty(isEmpty);
+              }}
+              onAttachmentsChange={setNoteAttachments}
+              onUploadingChange={setNoteUploading}
+              sessionRef={noteSessionRef}
             />
 
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleFinishListing(true)}
-                disabled={busy || !listingValid}
+                disabled={busy || !listingValid || noteUploading}
                 className="w-full rounded-xl bg-chrysler px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-chrysler/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrysler focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e enviar ao WhatsApp
@@ -467,14 +529,21 @@ export default function Timer({
               <button
                 type="button"
                 onClick={() => handleFinishListing(false)}
-                disabled={busy || !listingValid}
+                disabled={busy || !listingValid || noteUploading}
                 className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm font-medium text-fg shadow-sm transition hover:border-risd/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e apenas salvar no registro
               </button>
               <button
                 type="button"
-                onClick={() => setFinishing(false)}
+                onClick={() => {
+                  // Cancelou a finalização: descarta os uploads do resumo.
+                  noteSessionRef.current?.discard();
+                  setNote("");
+                  setNoteEmpty(true);
+                  setNoteAttachments([]);
+                  setFinishing(false);
+                }}
                 disabled={busy}
                 className="w-full rounded-xl px-4 py-3 text-sm text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:w-auto"
               >
@@ -489,28 +558,28 @@ export default function Timer({
           </div>
         ) : (
           <div>
-            <label
-              htmlFor="completion-note"
-              className="mb-1.5 block text-sm font-medium text-fg"
-            >
+            <p className="mb-1.5 block text-sm font-medium text-fg">
               Resumo do que foi feito <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              id="completion-note"
-              rows={4}
-              required
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
+            </p>
+            <TaskRichEditor
+              userId={userId}
+              companyId={companyId}
               placeholder="Descreva o que foi realizado nesta tarefa…"
-              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg shadow-sm transition placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-              autoFocus
+              toolbarOffset="0px"
+              onChange={(html, isEmpty) => {
+                setNote(isEmpty ? "" : html);
+                setNoteEmpty(isEmpty);
+              }}
+              onAttachmentsChange={setNoteAttachments}
+              onUploadingChange={setNoteUploading}
+              sessionRef={noteSessionRef}
             />
 
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleFinish(true)}
-                disabled={busy || note.trim().length === 0}
+                disabled={busy || noteEmpty || noteUploading}
                 className="w-full rounded-xl bg-chrysler px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-chrysler/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrysler focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e enviar ao WhatsApp
@@ -518,14 +587,21 @@ export default function Timer({
               <button
                 type="button"
                 onClick={() => handleFinish(false)}
-                disabled={busy || note.trim().length === 0}
+                disabled={busy || noteEmpty || noteUploading}
                 className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm font-medium text-fg shadow-sm transition hover:border-risd/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e apenas salvar no registro
               </button>
               <button
                 type="button"
-                onClick={() => setFinishing(false)}
+                onClick={() => {
+                  // Cancelou a finalização: descarta os uploads do resumo.
+                  noteSessionRef.current?.discard();
+                  setNote("");
+                  setNoteEmpty(true);
+                  setNoteAttachments([]);
+                  setFinishing(false);
+                }}
                 disabled={busy}
                 className="w-full rounded-xl px-4 py-3 text-sm text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:w-auto"
               >

@@ -11,6 +11,7 @@ import Person from "@/components/Person";
 import LabelChips from "@/components/LabelChips";
 import CreatorMeta from "@/components/CreatorMeta";
 import ListingResultsView from "@/components/ListingResultsView";
+import TaskRichContent from "@/components/TaskRichContent";
 import { marketplaceLabel } from "@/lib/listing";
 import {
   getTaskDetail,
@@ -212,14 +213,20 @@ export default function TaskDetailSheet({
               )}
 
               {/* Descrição e instruções */}
-              {detail.description && (
+              {(detail.descriptionView.html ||
+                detail.descriptionView.text ||
+                detail.descriptionView.attachments.length > 0) && (
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-fg-subtle">
                     Descrição
                   </p>
-                  <p className="mt-1 whitespace-pre-wrap text-fg-muted">
-                    {detail.description}
-                  </p>
+                  <div className="mt-1">
+                    <TaskRichContent
+                      view={detail.descriptionView}
+                      textClassName="whitespace-pre-wrap text-sm text-fg-muted"
+                      compactAttachments
+                    />
+                  </div>
                 </div>
               )}
               {detail.instructions && (
@@ -250,9 +257,21 @@ export default function TaskDetailSheet({
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 whitespace-pre-wrap text-fg">
-                    {detail.completionNote?.trim() || "(sem resumo registrado)"}
-                  </p>
+                  <div className="mt-1.5">
+                    {detail.completionView.html ||
+                    detail.completionView.text ||
+                    detail.completionView.attachments.length > 0 ? (
+                      <TaskRichContent
+                        view={detail.completionView}
+                        textClassName="whitespace-pre-wrap text-sm text-fg"
+                        compactAttachments
+                      />
+                    ) : (
+                      <p className="whitespace-pre-wrap text-sm text-fg">
+                        (sem resumo registrado)
+                      </p>
+                    )}
+                  </div>
                   {detail.finished_at && (
                     <p className="mt-1.5 text-xs text-fg-subtle">
                       Finalizada em {formatDateTime(detail.finished_at)}

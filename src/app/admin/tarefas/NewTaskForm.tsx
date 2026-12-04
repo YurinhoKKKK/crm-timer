@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createTaskTemplate } from "../actions";
+import TaskRichEditor from "@/components/TaskRichEditor";
+import type { EditorUploadSession } from "@/components/company-central/NoteEditor";
+import type { NoteAttachmentMeta } from "@/lib/notes";
 import type { TaskCategory } from "@/lib/types";
 import { TASK_CATEGORIES } from "@/lib/task-category";
 import Combobox from "@/components/Combobox";
@@ -52,6 +55,7 @@ function todayISO(): string {
 }
 
 export default function NewTaskForm({
+  userId,
   companies,
   collaborators,
   responsiblesByCompany = {},
@@ -59,6 +63,8 @@ export default function NewTaskForm({
   lockedCompany,
   isAdmin = false,
 }: {
+  // Quem está criando (para o editor rich text da descrição).
+  userId: string;
   companies: Option[];
   collaborators: PersonOption[];
   // Âncora (0090): mapa empresa → ids dos responsáveis. O seletor de colaborador
@@ -80,7 +86,15 @@ export default function NewTaskForm({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<TaskCategory | "">("");
+  // Descrição rich text (NoteEditor embutido): HTML + anexos + sessão de
+  // uploads (cancelar descarta do Storage; salvar confirma).
   const [description, setDescription] = useState("");
+  const [descriptionEmpty, setDescriptionEmpty] = useState(true);
+  const [descriptionAttachments, setDescriptionAttachments] = useState<
+    NoteAttachmentMeta[]
+  >([]);
+  const [descriptionUploading, setDescriptionUploading] = useState(false);
+  const descriptionSessionRef = useRef<EditorUploadSession | null>(null);
   const [instructions, setInstructions] = useState("");
   const [companyId, setCompanyId] = useState(lockedCompany?.id ?? "");
   const [collaboratorId, setCollaboratorId] = useState("");
@@ -140,6 +154,9 @@ export default function NewTaskForm({
   function reset() {
     setCategory("");
     setDescription("");
+    setDescriptionEmpty(true);
+    setDescriptionAttachments([]);
+    setDescriptionUploading(false);
     setInstructions("");
     setCompanyId(lockedCompany?.id ?? "");
     setCollaboratorId("");
@@ -170,9 +187,9 @@ export default function NewTaskForm({
       setError("Selecione a categoria da tarefa.");
       return;
     }
-    // Descrição obrigatória ao CRIAR (espaços em branco não contam). O servidor
-    // também valida (validateTemplateInput). Vale para toda categoria.
-    if (!description.trim()) {
+    // Descrição obrigatória ao CRIAR (texto em branco não conta; uma imagem
+    // colada conta). O servidor também valida (validateTemplateInput).
+    if (descriptionEmpty) {
       setError("Informe a descrição da tarefa.");
       return;
     }
@@ -211,6 +228,7 @@ export default function NewTaskForm({
       const { error: actionError } = await createTaskTemplate({
         category,
         description,
+        descriptionAttachments,
         instructions,
         companyId,
         collaboratorId,
@@ -236,6 +254,8 @@ export default function NewTaskForm({
         return { error: actionError };
       }
 
+      // Criou: os uploads da descrição agora pertencem à tarefa.
+      descriptionSessionRef.current?.commit();
       reset();
       setOpen(false);
       startTransition(() => router.refresh());
@@ -301,19 +321,30 @@ export default function NewTaskForm({
         {category && (
           <>
             <div>
-              <label htmlFor="task-description" className={labelClass}>
+              <label className={labelClass}>
                 Descrição{" "}
                 <span className="text-red-600 dark:text-red-400" aria-hidden="true">
                   *
                 </span>
               </label>
-              <textarea
-                id="task-description"
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className={inputClass}
+              <TaskRichEditor
+                userId={userId}
+                companyId={companyId || null}
+                placeholder="Descreva a tarefa…"
+                onChange={(html, isEmpty) => {
+                  setDescription(html);
+                  setDescriptionEmpty(isEmpty);
+                }}
+                onAttachmentsChange={setDescriptionAttachments}
+                onUploadingChange={setDescriptionUploading}
+                sessionRef={descriptionSessionRef}
               />
+              {!companyId && (
+                <p className={`mt-1 ${hintClass}`}>
+                  Para colar imagens ou anexar arquivos, escolha a empresa (na
+                  seção Execução).
+                </p>
+              )}
             </div>
 
             <div>
@@ -520,7 +551,10 @@ export default function NewTaskForm({
       <div className="flex items-center gap-2">
         <button
           type="submit"
-          disabled={submitting || isPending}
+          disabled={submitting || isPending || descriptionUploading}
+          title={
+            descriptionUploading ? "Aguarde o envio dos anexos." : undefined
+          }
           className={btnPrimary}
         >
           {submitting || isPending ? "Salvando…" : "Salvar tarefa"}
@@ -528,6 +562,9 @@ export default function NewTaskForm({
         <button
           type="button"
           onClick={() => {
+            // Cancelou a criação: os uploads da descrição são descartados do
+            // Storage (não viram órfãos).
+            descriptionSessionRef.current?.discard();
             reset();
             setOpen(false);
           }}

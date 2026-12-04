@@ -18,6 +18,9 @@ import {
 } from "@/lib/standard-link";
 import { timerRunningMessage, timerMessageFromError } from "@/lib/timer-message";
 import { KEEP_WITH_PERSON } from "@/lib/reassign";
+import { looksLikeRichHtml, richTextIsEmpty } from "@/lib/html-text";
+import { sanitizeNoteHtml, type NoteAttachmentMeta } from "@/lib/notes";
+import { sanitizeTaskAttachmentInput } from "@/lib/task-files";
 
 const VALID_CATEGORIES: TaskCategory[] = [
   "cadastro",
@@ -144,6 +147,16 @@ type CompanyInput = {
 function normalize(value: string): string | null {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+// Descrição de tarefa vinda do editor rich text: vazia vira null; HTML passa
+// pelo DOMPurify ANTES de gravar (o mesmo ponto único das anotações); texto
+// puro antigo segue como texto puro. Sempre aplicada sobre fields.description
+// depois da validação síncrona.
+async function normalizeTaskDescription(value: string): Promise<string | null> {
+  if (richTextIsEmpty(value)) return null;
+  if (looksLikeRichHtml(value)) return sanitizeNoteHtml(value);
+  return normalize(value);
 }
 
 const DUPLICATE_COMPANY_MSG = "Já existe uma empresa com esse nome.";
@@ -538,6 +551,9 @@ type TaskTemplateInput = {
   // próprio (template_type='listagem'); as demais usam 'padrao'.
   category?: string;
   description: string;
+  // Anexos (arquivos) da descrição rich text — metadados; os arquivos vivem no
+  // bucket privado task-files em {company_id}/{uuid}/{arquivo}.
+  descriptionAttachments?: NoteAttachmentMeta[];
   instructions: string;
   companyId: string;
   collaboratorId: string;
@@ -614,8 +630,9 @@ function validateTemplateInput(
   const isUpdate = !!ctx.existing;
 
   // Descrição obrigatória ao CRIAR (qualquer categoria). Na EDIÇÃO não se exige
-  // — tarefas antigas podem não ter descrição. Espaços em branco não contam.
-  if (!isUpdate && normalize(input.description) === null) {
+  // — tarefas antigas podem não ter descrição. Espaços em branco não contam; um
+  // HTML só de parágrafos vazios também não (uma imagem colada já conta).
+  if (!isUpdate && richTextIsEmpty(input.description)) {
     return { error: "Informe a descrição da tarefa." };
   }
 
@@ -800,6 +817,13 @@ export async function createTaskTemplate(
 
   const row: TablesInsert<"task_templates"> = {
     ...result.fields,
+    // Sanitização do HTML + anexos validados (caminho dentro da pasta da
+    // empresa) — ver normalizeTaskDescription/sanitizeTaskAttachmentInput.
+    description: await normalizeTaskDescription(input.description),
+    description_attachments: sanitizeTaskAttachmentInput(
+      input.descriptionAttachments,
+      input.companyId
+    ) as unknown as TablesInsert<"task_templates">["description_attachments"],
     created_by: user.id,
   };
 
@@ -913,7 +937,15 @@ export async function updateTaskTemplate(
 
   const { error } = await supabase
     .from("task_templates")
-    .update({ ...result.fields, active: input.active ?? true })
+    .update({
+      ...result.fields,
+      description: await normalizeTaskDescription(input.description),
+      description_attachments: sanitizeTaskAttachmentInput(
+        input.descriptionAttachments,
+        input.companyId
+      ) as unknown as TablesInsert<"task_templates">["description_attachments"],
+      active: input.active ?? true,
+    })
     .eq("id", templateId);
 
   if (error) {

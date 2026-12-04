@@ -14,6 +14,8 @@ import { resolvePeople, describeInstanceCreator } from "@/lib/creator";
 import Person from "@/components/Person";
 import { avatarUrl } from "@/lib/avatar";
 import TaskInstanceEditor from "./TaskInstanceEditor";
+import { parseTaskAttachmentMeta } from "@/lib/task-files";
+import { hydrateTaskHtmlForEdit } from "@/lib/task-content";
 import DeleteTaskButton from "@/app/admin/tarefas/[id]/DeleteTaskButton";
 
 type PersonOption = {
@@ -30,6 +32,7 @@ type InstanceRow = {
   template_id: string | null;
   title: string;
   description: string | null;
+  description_attachments: unknown;
   instructions: string | null;
   due_at: string | null;
   status: TaskStatus;
@@ -60,7 +63,7 @@ export default async function ConsultorTarefaPage({
     supabase
       .from("task_instances")
       .select(
-        "id, company_id, collaborator_id, template_id, title, description, instructions, due_at, status, total_seconds, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
+        "id, company_id, collaborator_id, template_id, title, description, description_attachments, instructions, due_at, status, total_seconds, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
       )
       .eq("id", taskId)
       .maybeSingle(),
@@ -181,11 +184,16 @@ export default async function ConsultorTarefaPage({
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
         <h2 className="mb-4 font-semibold text-fg">Editar tarefa</h2>
         <TaskInstanceEditor
+          userId={profile.id}
           taskId={task.id}
           companyId={companyId}
           initial={{
             title: task.title,
-            description: task.description,
+            // Imagens: referência → src assinado curto, só para o editor.
+            description: await hydrateTaskHtmlForEdit(supabase, task.description),
+            descriptionAttachments: parseTaskAttachmentMeta(
+              task.description_attachments
+            ),
             instructions: task.instructions,
             due_at: task.due_at,
             collaborator_id: task.collaborator_id,

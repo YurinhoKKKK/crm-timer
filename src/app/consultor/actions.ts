@@ -3,10 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase-server";
 import { timerRunningMessage } from "@/lib/timer-message";
+import { looksLikeRichHtml, richTextIsEmpty } from "@/lib/html-text";
+import { sanitizeNoteHtml, type NoteAttachmentMeta } from "@/lib/notes";
+import { sanitizeTaskAttachmentInput } from "@/lib/task-files";
 
 type UpdateTaskInstanceInput = {
   title: string;
   description: string;
+  // Anexos da descrição rich text (bucket privado task-files).
+  descriptionAttachments?: NoteAttachmentMeta[];
   instructions: string;
   dueAt: string | null; // ISO (UTC) ou null
   collaboratorId: string;
@@ -53,11 +58,23 @@ export async function updateTaskInstance(
     return { error: timerRunningMessage(timerOwner as string) };
   }
 
+  // Descrição: vazia vira null; HTML do editor é sanitizado ANTES de gravar
+  // (mesmo DOMPurify das anotações); texto puro antigo segue como texto puro.
+  const description = richTextIsEmpty(input.description)
+    ? null
+    : looksLikeRichHtml(input.description)
+      ? await sanitizeNoteHtml(input.description)
+      : normalize(input.description);
+
   const { error } = await supabase
     .from("task_instances")
     .update({
       title,
-      description: normalize(input.description),
+      description,
+      description_attachments: sanitizeTaskAttachmentInput(
+        input.descriptionAttachments,
+        companyId
+      ),
       instructions: normalize(input.instructions),
       due_at: input.dueAt,
       collaborator_id: input.collaboratorId,

@@ -14,6 +14,7 @@ import {
   type CreatorInfo,
 } from "@/lib/creator";
 import type { TaskKind, TaskStatus, TemplateType } from "@/lib/types";
+import { buildTaskRichViews, type TaskRichView } from "@/lib/task-content";
 
 // Detalhe COMPLETO de uma tarefa (instância) para o painel unificado
 // (TaskDetailSheet): o que a tarefa é, quem faz, quem criou — e, se feita,
@@ -54,6 +55,10 @@ export type TaskDetail = {
   finished_at: string | null;
   description: string | null;
   instructions: string | null;
+  // Descrição e resumo PRONTOS para exibir: HTML sanitizado + anexos com URL
+  // assinada (novo) ou texto puro (antigo).
+  descriptionView: TaskRichView;
+  completionView: TaskRichView;
   totalSeconds: number;
   companyId: string;
   companyName: string;
@@ -87,6 +92,7 @@ type InstanceRow = {
   id: string;
   title: string;
   description: string | null;
+  description_attachments: unknown;
   instructions: string | null;
   status: TaskStatus;
   due_at: string | null;
@@ -95,6 +101,7 @@ type InstanceRow = {
   finished_at: string | null;
   total_seconds: number;
   completion_note: string | null;
+  completion_attachments: unknown;
   note_sent_whatsapp: boolean;
   client_hidden: boolean;
   company_id: string;
@@ -132,7 +139,7 @@ export async function getTaskDetail(
       supabase
         .from("task_instances")
         .select(
-          "id, title, description, instructions, status, due_at, task_date, created_at, finished_at, total_seconds, completion_note, note_sent_whatsapp, client_hidden, company_id, collaborator_id, template_id, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(kind, template_type, created_by, created_at, standard_task_id)"
+          "id, title, description, description_attachments, instructions, status, due_at, task_date, created_at, finished_at, total_seconds, completion_note, completion_attachments, note_sent_whatsapp, client_hidden, company_id, collaborator_id, template_id, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(kind, template_type, created_by, created_at, standard_task_id)"
         )
         .eq("id", taskId)
         .maybeSingle(),
@@ -198,6 +205,13 @@ export async function getTaskDetail(
       }
     : null;
   const canAdjustTime = role === "admin";
+
+  // Descrição e resumo prontos para exibir (HTML sanitizado + anexos com URL
+  // assinada; texto puro antigo segue como texto). Uma ida só ao Storage.
+  const [descriptionView, completionView] = await buildTaskRichViews(supabase, [
+    { content: task.description, attachments: task.description_attachments },
+    { content: task.completion_note, attachments: task.completion_attachments },
+  ]);
 
   const adjustments: TaskDetailAdjustment[] = adjustmentRows.map((a) => ({
     oldSeconds: a.old_seconds,
@@ -279,6 +293,8 @@ export async function getTaskDetail(
       finished_at: task.finished_at,
       description: task.description,
       instructions: task.instructions,
+      descriptionView,
+      completionView,
       totalSeconds: task.total_seconds,
       companyId: task.company_id,
       companyName: first(task.company)?.name ?? "(empresa removida)",

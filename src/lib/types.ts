@@ -3401,9 +3401,11 @@ export type Database = {
           client_hidden: boolean
           collaborator_id: string
           company_id: string
+          completion_attachments: Json
           completion_note: string | null
           created_at: string
           description: string | null
+          description_attachments: Json
           due_at: string | null
           finished_at: string | null
           id: string
@@ -3420,9 +3422,11 @@ export type Database = {
           client_hidden?: boolean
           collaborator_id: string
           company_id: string
+          completion_attachments?: Json
           completion_note?: string | null
           created_at?: string
           description?: string | null
+          description_attachments?: Json
           due_at?: string | null
           finished_at?: string | null
           id?: string
@@ -3439,9 +3443,11 @@ export type Database = {
           client_hidden?: boolean
           collaborator_id?: string
           company_id?: string
+          completion_attachments?: Json
           completion_note?: string | null
           created_at?: string
           description?: string | null
+          description_attachments?: Json
           due_at?: string | null
           finished_at?: string | null
           id?: string
@@ -3488,6 +3494,7 @@ export type Database = {
           created_at: string
           created_by: string
           description: string | null
+          description_attachments: Json
           due_time: string | null
           end_date: string | null
           from_standard: boolean
@@ -3513,6 +3520,7 @@ export type Database = {
           created_at?: string
           created_by: string
           description?: string | null
+          description_attachments?: Json
           due_time?: string | null
           end_date?: string | null
           from_standard?: boolean
@@ -3538,6 +3546,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           description?: string | null
+          description_attachments?: Json
           due_time?: string | null
           end_date?: string | null
           from_standard?: boolean
@@ -5582,7 +5591,13 @@ export type Database = {
         }[]
       }
       timer_finish: {
-        Args: { p_note: string; p_send: boolean; p_task: string }
+        Args: {
+          p_note: string
+          p_send: boolean
+          p_task: string
+          p_note_plain?: string
+          p_attachments?: Json
+        }
         Returns: number
       }
       timer_finish_listing: {
@@ -5591,6 +5606,8 @@ export type Database = {
           p_results: Json
           p_send: boolean
           p_task: string
+          p_note_plain?: string
+          p_attachments?: Json
         }
         Returns: number
       }

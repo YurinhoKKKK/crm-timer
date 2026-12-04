@@ -13,16 +13,20 @@ import {
   type InstanceTemplate,
 } from "@/lib/creator";
 import Timer from "./Timer";
+import TaskRichContent from "@/components/TaskRichContent";
+import { buildTaskRichViews } from "@/lib/task-content";
 
 type TaskRow = {
   id: string;
   title: string;
   description: string | null;
+  description_attachments: unknown;
   instructions: string | null;
   status: TaskStatus;
   due_at: string | null;
   total_seconds: number;
   completion_note: string | null;
+  completion_attachments: unknown;
   company_id: string;
   template_id: string | null;
   created_at: string;
@@ -62,7 +66,7 @@ export default async function TarefaPage({
   const { data: taskData } = await supabase
     .from("task_instances")
     .select(
-      "id, title, description, instructions, status, due_at, total_seconds, completion_note, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
+      "id, title, description, description_attachments, instructions, status, due_at, total_seconds, completion_note, completion_attachments, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
     )
     .eq("id", taskId)
     .eq("collaborator_id", profile.id)
@@ -101,6 +105,17 @@ export default async function TarefaPage({
       ? await loadListingResults(supabase, task.id)
       : [];
 
+  // Descrição e resumo prontos para exibir (HTML sanitizado + anexos com URL
+  // assinada; texto puro antigo continua texto). Uma ida só ao Storage.
+  const [descriptionView, completionView] = await buildTaskRichViews(supabase, [
+    { content: task.description, attachments: task.description_attachments },
+    { content: task.completion_note, attachments: task.completion_attachments },
+  ]);
+  const hasDescription =
+    !!descriptionView.html ||
+    !!descriptionView.text ||
+    descriptionView.attachments.length > 0;
+
   return (
     <AppShell
       user={{
@@ -124,13 +139,16 @@ export default async function TarefaPage({
               </dt>
               <dd className="mt-0.5 text-fg">{formatDue(task.due_at)}</dd>
             </div>
-            {task.description && (
+            {hasDescription && (
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-fg-subtle">
                   Descrição
                 </dt>
-                <dd className="mt-0.5 whitespace-pre-wrap text-fg-muted">
-                  {task.description}
+                <dd className="mt-0.5">
+                  <TaskRichContent
+                    view={descriptionView}
+                    textClassName="whitespace-pre-wrap text-sm text-fg-muted"
+                  />
                 </dd>
               </div>
             )}
@@ -161,12 +179,13 @@ export default async function TarefaPage({
         {listing && <ListingSummary listing={listing} className="mb-6" />}
 
         <Timer
+          userId={profile.id}
           taskId={task.id}
           companyId={task.company_id}
           status={task.status}
           totalSeconds={task.total_seconds}
           openStartedAt={openEntry?.started_at ?? null}
-          completionNote={task.completion_note}
+          completionView={completionView}
           listing={
             listing
               ? { brands: listing.brands, marketplaces: listing.marketplaces }

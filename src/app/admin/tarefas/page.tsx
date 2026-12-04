@@ -261,6 +261,7 @@ export default async function TarefasPage() {
 
             {canCreate && (
               <NewTaskForm
+                userId={profile.id}
                 companies={companies}
                 collaborators={collaborators}
                 responsiblesByCompany={responsiblesByCompany}

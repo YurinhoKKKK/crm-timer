@@ -6,6 +6,11 @@ import type {
 } from "@/lib/notes";
 import { getNoteSanitizer } from "@/lib/notes";
 import { resolvePeople } from "@/lib/creator";
+import {
+  collectImageRefs,
+  signImageRefs,
+  injectImageSrcs,
+} from "@/lib/private-image-refs";
 
 // Leitura das "Atualizações do CS" (tabelas cs_notes / cs_note_replies). Espelha
 // lib/notes.ts (loadCompanyNotes / loadNoteReplies), com DUAS diferenças:
@@ -118,6 +123,15 @@ export async function loadCsNotes(
     replyCounts.set(r.note_id, Number(r.reply_count));
   }
 
+  // Imagens embutidas: o HTML guarda só a referência (data-storage-path, sem
+  // token — o sanitizador converte inclusive URLs antigas); assina na hora,
+  // com o MESMO prazo curto dos anexos, numa leva só para todas as notas.
+  const sanitized = new Map(rows.map((r) => [r.id, sanitize(r.content_html)]));
+  const imageUrls = await signImageRefs(
+    supabase,
+    Array.from(sanitized.values()).flatMap((h) => collectImageRefs(h))
+  );
+
   return rows.map((r) => ({
     id: r.id,
     authorId: r.author_id,
@@ -125,7 +139,7 @@ export async function loadCsNotes(
     authorAvatarUrl: people.get(r.author_id)?.avatarUrl ?? null,
     areas: [],
     attachments: toViews(metasById.get(r.id) ?? [], signed),
-    contentHtml: sanitize(r.content_html),
+    contentHtml: injectImageSrcs(sanitized.get(r.id) ?? "", imageUrls),
     visibleToClient: false,
     origin: null, // o CS não usa origem de Tráfego (tabelas próprias)
     createdAtISO: r.created_at,
@@ -178,13 +192,21 @@ export async function loadCsNoteReplies(
     ),
   ]);
 
+  // Mesma regra das notas: referência sem token no banco; assinatura curta na
+  // leitura, em lote.
+  const sanitizedBodies = new Map(rows.map((r) => [r.id, sanitize(r.body_html)]));
+  const imageUrls = await signImageRefs(
+    supabase,
+    Array.from(sanitizedBodies.values()).flatMap((h) => collectImageRefs(h))
+  );
+
   return rows.map((r) => {
     const author = people.get(r.author_id);
     return {
       id: r.id,
       noteId: r.note_id,
       parentId: r.parent_id,
-      bodyHtml: sanitize(r.body_html),
+      bodyHtml: injectImageSrcs(sanitizedBodies.get(r.id) ?? "", imageUrls),
       attachments: toViews(metasById.get(r.id) ?? [], signed),
       authorId: r.author_id,
       authorName: author?.name ?? "(usuário removido)",

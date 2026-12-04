@@ -45,22 +45,51 @@ async function loadSanitizer(): Promise<Sanitizer> {
   // (re)aplica depois da sanitização — vale também para anotações antigas.
   // Registrado UMA vez, aqui dentro, porque esta função só roda uma vez por
   // processo (o resultado fica memoizado em `sanitizerPromise`).
+  //
+  // IMAGEM DE BUCKET PRIVADO (task-files, cs-note-files): o HTML gravado guarda
+  // SÓ a referência ao arquivo (data-storage-path="bucket/caminho"), nunca uma
+  // URL assinada — um token no HTML seria um link portador de longa duração,
+  // anulando o bucket privado. O hook converte qualquer src assinada desses
+  // buckets (do editor, que assina curto só para a prévia, ou de conteúdo
+  // antigo) na referência e REMOVE o token. A leitura assina na hora, com o
+  // mesmo prazo de 1h dos anexos (lib/private-image-refs). Buckets públicos
+  // (note-images/note-files) não mudam.
   DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (node.tagName === "A" && node.hasAttribute("href")) {
       node.setAttribute("target", "_blank");
       node.setAttribute("rel", "noopener noreferrer");
+    }
+    if (node.tagName === "IMG") {
+      const src = node.getAttribute("src") ?? "";
+      const m = src.match(
+        /\/storage\/v1\/object\/sign\/(task-files|cs-note-files)\/([^?]+)/
+      );
+      if (m) {
+        let path = m[2];
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          /* mantém como veio */
+        }
+        node.setAttribute("data-storage-path", `${m[1]}/${path}`);
+        node.removeAttribute("src");
+      } else if (/\/storage\/v1\/object\/sign\//.test(src)) {
+        // Assinada de outro bucket: também não guardamos token nenhum.
+        node.removeAttribute("src");
+      }
     }
   });
 
   // Menções (@usuário) são um <span data-type="mention" data-id="<uuid>"
   // data-label="Nome">@Nome</span> inserido pelo editor. Precisamos preservar
   // ESSES atributos — o data-id (que liga a menção ao usuário) é o que faz a
-  // menção sobreviver à sanitização. ADD_ATTR amplia a allowlist SOMENTE com
-  // esses três atributos; o resto do sanitizador continua no padrão estrito
+  // menção sobreviver à sanitização. data-storage-path é a referência da
+  // imagem em bucket privado (hook acima). ADD_ATTR amplia a allowlist SOMENTE
+  // com esses atributos; o resto do sanitizador continua no padrão estrito
   // (scripts, handlers on*, etc. seguem barrados).
   return (html: string) =>
     DOMPurify.sanitize(html, {
-      ADD_ATTR: ["data-type", "data-id", "data-label"],
+      ADD_ATTR: ["data-type", "data-id", "data-label", "data-storage-path"],
     });
 }
 

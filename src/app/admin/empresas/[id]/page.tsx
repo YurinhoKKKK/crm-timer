@@ -121,6 +121,7 @@ export default async function EmpresaCentralPage({
             <CompanyCentral
               data={res.data}
               period={period}
+              viewerId={profile.id}
               // CS também edita (dados + etiquetas); a tela esconde o resto.
               editHref={`/admin/empresas/${params.id}/editar`}
               infoHref={`/admin/empresas/${params.id}/informacoes`}

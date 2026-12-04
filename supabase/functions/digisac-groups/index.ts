@@ -1,7 +1,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // Edge Function: digisac-groups
 // Lista os grupos de WhatsApp da Digisac para o dropdown de cadastro de empresa.
+//
+// AUTORIZAÇÃO: o JWT (verify_jwt = true) não basta — qualquer pessoa cria uma
+// conta e nasce com cargo 'pending'. A função valida o token, busca o perfil e
+// exige cargo ADMIN ou CS, que são os que editam o grupo de WhatsApp da
+// empresa. Sem isso: 403 e nada é listado (mesmo gate do send-whatsapp).
 //
 // A API da Digisac pagina de 15 em 15 e IGNORA o parâmetro `limit`, então
 // varremos as páginas (page=1, 2, ...) até cobrir todos os grupos.
@@ -9,6 +15,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // Secrets esperados (configure com `supabase secrets set`, NUNCA no código):
 //   - DIGISAC_DOMAIN  ex: https://suaempresa.digisac.app
 //   - DIGISAC_TOKEN   token Bearer da API
+// SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY são injetados automaticamente.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,6 +49,31 @@ Deno.serve(async (req) => {
       { error: "DIGISAC_DOMAIN e DIGISAC_TOKEN não configurados." },
       500
     );
+  }
+
+  // Gate de cargo: só ADMIN e CS listam os grupos (são quem vincula o grupo de
+  // WhatsApp no cadastro da empresa). 'pending' e os demais cargos: 403.
+  const adminClient = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+  );
+  const jwt = (req.headers.get("authorization") ?? "").replace(
+    /^Bearer\s+/i,
+    ""
+  );
+  const { data: userData } = await adminClient.auth.getUser(jwt);
+  const callerId = userData?.user?.id;
+  if (!callerId) {
+    return json({ error: "Sessão inválida." }, 401);
+  }
+  const { data: prof } = await adminClient
+    .from("profiles")
+    .select("role")
+    .eq("id", callerId)
+    .maybeSingle();
+  const role = (prof as { role?: string } | null)?.role ?? "";
+  if (role !== "admin" && role !== "cs") {
+    return json({ error: "Sem permissão para listar os grupos." }, 403);
   }
 
   const base = domain.replace(/\/+$/, ""); // remove barra final

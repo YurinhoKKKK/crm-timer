@@ -112,6 +112,7 @@ export default async function ConsultorEmpresaPage({
             <CompanyCentral
               data={res.data}
               period={period}
+              viewerId={profile.id}
               infoHref={`/consultor/${params.companyId}/informacoes`}
               tasksHref={`/consultor/${params.companyId}/tarefas`}
               previewHref={`/consultor/${params.companyId}/ver-como-cliente`}

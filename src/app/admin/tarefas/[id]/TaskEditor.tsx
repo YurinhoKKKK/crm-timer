@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { TaskTemplate } from "@/lib/types";
 import { updateTaskTemplate, type TodayGenStatus } from "../../actions";
+import TaskRichEditor from "@/components/TaskRichEditor";
+import type { EditorUploadSession } from "@/components/company-central/NoteEditor";
+import type { NoteAttachmentMeta } from "@/lib/notes";
+import { parseTaskAttachmentMeta } from "@/lib/task-files";
 import { categoryLabel } from "@/lib/task-category";
 import Combobox from "@/components/Combobox";
 import { tradeHint } from "@/lib/company-name";
@@ -91,12 +95,15 @@ function isNotedStatus(s: TodayGenStatus): s is NotedStatus {
 }
 
 export default function TaskEditor({
+  userId,
   template,
   companies,
   collaborators,
   brands: initialBrands = [],
   isAdmin = true,
 }: {
+  // Quem edita (para o editor rich text da descrição).
+  userId: string;
   template: TaskTemplate;
   companies: Option[];
   collaborators: PersonOption[];
@@ -111,7 +118,14 @@ export default function TaskEditor({
   // livre antigo é preservado (nunca recategorizamos o passado).
   const isLegacy = !template.category && !isListing;
 
+  // Descrição rich text (NoteEditor embutido): HTML + anexos. Texto puro
+  // antigo é convertido para parágrafos dentro do TaskRichEditor.
   const [description, setDescription] = useState(template.description ?? "");
+  const [descriptionAttachments, setDescriptionAttachments] = useState<
+    NoteAttachmentMeta[]
+  >(() => parseTaskAttachmentMeta(template.description_attachments));
+  const [descriptionUploading, setDescriptionUploading] = useState(false);
+  const descriptionSessionRef = useRef<EditorUploadSession | null>(null);
   const [instructions, setInstructions] = useState(template.instructions ?? "");
   const [companyId, setCompanyId] = useState(template.company_id);
   const [collaboratorId, setCollaboratorId] = useState(template.collaborator_id);
@@ -170,6 +184,7 @@ export default function TaskEditor({
     // (nada de recategorizar o passado). Enviamos apenas o que é editável.
     const { error, todayStatus } = await updateTaskTemplate(template.id, {
       description,
+      descriptionAttachments,
       instructions,
       companyId,
       collaboratorId,
@@ -195,6 +210,8 @@ export default function TaskEditor({
       return;
     }
 
+    // Salvou: os uploads desta edição passam a pertencer à tarefa.
+    descriptionSessionRef.current?.commit();
     setStatus("saved");
     setTodayNote(todayStatus ?? null);
     startTransition(() => router.refresh());
@@ -229,15 +246,21 @@ export default function TaskEditor({
       </div>
 
       <div>
-        <label htmlFor="t-description" className={labelClass}>
+        <label className={labelClass}>
           Descrição <span className={hintClass}>(opcional)</span>
         </label>
-        <textarea
-          id="t-description"
-          rows={2}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className={inputClass}
+        <TaskRichEditor
+          userId={userId}
+          companyId={companyId}
+          initialContent={template.description}
+          initialAttachments={parseTaskAttachmentMeta(
+            template.description_attachments
+          )}
+          placeholder="Descreva a tarefa…"
+          onChange={(html, isEmpty) => setDescription(isEmpty ? "" : html)}
+          onAttachmentsChange={setDescriptionAttachments}
+          onUploadingChange={setDescriptionUploading}
+          sessionRef={descriptionSessionRef}
         />
       </div>
 
@@ -422,7 +445,14 @@ export default function TaskEditor({
       )}
 
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={status === "saving"} className={btnPrimary}>
+        <button
+          type="submit"
+          disabled={status === "saving" || descriptionUploading}
+          title={
+            descriptionUploading ? "Aguarde o envio dos anexos." : undefined
+          }
+          className={btnPrimary}
+        >
           {status === "saving" ? "Salvando…" : "Salvar alterações"}
         </button>
         <span className="text-xs" aria-live="polite">

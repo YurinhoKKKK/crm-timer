@@ -79,6 +79,7 @@ function StatCard({
 export default function CompanyCentral({
   data,
   period,
+  viewerId,
   editHref,
   infoHref,
   tasksHref,
@@ -88,6 +89,8 @@ export default function CompanyCentral({
 }: {
   data: CentralData;
   period: PeriodValue;
+  // Quem está vendo (para o editor rich text da descrição no NewTaskForm).
+  viewerId: string;
   // Link para a tela de edição de dados/vínculos (admin). Ausente no consultor.
   editHref?: string;
   // "Informações do cliente" (tela própria) — presente para admin e consultor.
@@ -200,6 +203,7 @@ export default function CompanyCentral({
       {/* Ação: nova tarefa (empresa pré-selecionada). O cargo CS só lê tarefas. */}
       {canCreateTask && data.collaborators.length > 0 && (
         <NewTaskForm
+          userId={viewerId}
           companies={[{ id: company.id, name: company.name }]}
           collaborators={data.collaborators}
           responsiblesByCompany={{ [company.id]: data.responsibleIds }}

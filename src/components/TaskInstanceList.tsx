@@ -6,8 +6,8 @@ import {
   STATUS_META,
   STATUS_FILTER_OPTIONS,
   matchesStatusFilter,
-  isOverdue,
 } from "@/lib/status";
+import TaskFlags from "@/components/TaskFlags";
 import { formatDuration, formatDue } from "@/lib/format";
 import { ComboFilter, type ComboOption } from "@/components/Combobox";
 import LabelChips from "@/components/LabelChips";
@@ -38,6 +38,11 @@ export type TaskInstanceItem = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  // Atraso permanente (0186) e reagendamentos. Opcionais: listas ainda não
+  // enriquecidas mostram "Atrasada" pela regra de prazo/status, sem o permanente.
+  finished_at?: string | null;
+  lateSince?: string | null;
+  rescheduleCount?: number;
   templateId: string | null;
   total_seconds: number;
   kind: TaskKind | null;
@@ -93,7 +98,8 @@ export default function TaskInstanceList({
     const now = Date.now();
     const filtered = items.filter((t) => {
       if (q && !norm(t.title).includes(q)) return false;
-      if (!matchesStatusFilter(status, t.status, t.due_at, now)) return false;
+      if (!matchesStatusFilter(status, t.status, t.due_at, now, t.lateSince ?? null))
+        return false;
       if (companyId && t.companyId !== companyId) return false;
       if (collaboratorId && t.collaboratorId !== collaboratorId) return false;
       if (kind && t.kind !== kind) return false;
@@ -116,7 +122,6 @@ export default function TaskInstanceList({
 
   function renderItem(t: TaskInstanceItem) {
     const meta = STATUS_META[t.status];
-    const overdue = isOverdue(t.status, t.due_at);
     const inner = (
       <>
         <div className="flex flex-wrap items-center gap-2">
@@ -129,11 +134,13 @@ export default function TaskInstanceList({
             <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
             {meta.label}
           </span>
-          {overdue && (
-            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
-              Atrasada
-            </span>
-          )}
+          <TaskFlags
+            status={t.status}
+            dueAt={t.due_at}
+            finishedAt={t.finished_at ?? null}
+            lateSince={t.lateSince ?? null}
+            rescheduleCount={t.rescheduleCount ?? 0}
+          />
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-fg-muted">
           <span>{t.companyName}</span>

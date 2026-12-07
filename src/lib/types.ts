@@ -3408,6 +3408,7 @@ export type Database = {
           description_attachments: Json
           due_at: string | null
           finished_at: string | null
+          late_since: string | null
           id: string
           instructions: string | null
           note_sent_whatsapp: boolean
@@ -3429,6 +3430,7 @@ export type Database = {
           description_attachments?: Json
           due_at?: string | null
           finished_at?: string | null
+          late_since?: string | null
           id?: string
           instructions?: string | null
           note_sent_whatsapp?: boolean
@@ -3450,6 +3452,7 @@ export type Database = {
           description_attachments?: Json
           due_at?: string | null
           finished_at?: string | null
+          late_since?: string | null
           id?: string
           instructions?: string | null
           note_sent_whatsapp?: boolean
@@ -4412,6 +4415,7 @@ export type Database = {
           from_standard: boolean
           has_origin: boolean
           id: string
+          late_since: string
           only_by_work: boolean
           status: Database["public"]["Enums"]["task_status"]
           system_generated: boolean
@@ -5409,8 +5413,36 @@ export type Database = {
         }
         Returns: undefined
       }
-      sync_standard_task: { Args: { p_standard: string }; Returns: number }
-      sync_template_instances: { Args: { p_template: string }; Returns: number }
+      sync_standard_task: {
+        Args: { p_standard: string; p_reason?: string }
+        Returns: number
+      }
+      sync_template_instances: {
+        Args: { p_template: string; p_reason?: string }
+        Returns: number
+      }
+      update_task_instance: {
+        Args: {
+          p_task: string
+          p_title: string
+          p_description: string | null
+          p_description_attachments: Json
+          p_instructions: string | null
+          p_due_at: string | null
+          p_collaborator_id: string
+          p_reason?: string
+        }
+        Returns: undefined
+      }
+      task_is_late: {
+        Args: {
+          p_status: Database["public"]["Enums"]["task_status"]
+          p_due_at: string | null
+          p_finished_at: string | null
+          p_late_since: string | null
+        }
+        Returns: boolean
+      }
       task_auto_expired_at: { Args: { p_task: string }; Returns: string }
       task_group_stats: {
         Args: {
@@ -5467,7 +5499,9 @@ export type Database = {
           company_id: string
           company_name: string
           due_at: string
+          finished_at: string
           id: string
+          late_since: string
           status: Database["public"]["Enums"]["task_status"]
           task_date: string
           template_id: string

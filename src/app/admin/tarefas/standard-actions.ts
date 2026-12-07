@@ -49,6 +49,9 @@ export type StandardTaskInput = {
   dueTime: string; // HH:MM (opcional)
   weekdays: number[]; // 0-6 (só "diaria")
   active?: boolean; // aplicado na edição
+  // Motivo da mudança de prazo (0186): cobrado só quando o horário muda e há
+  // ocorrências abertas. Mudança de regra: source 'regra', não conta Reagendada.
+  reason?: string;
 };
 
 type StandardFields = {
@@ -180,13 +183,14 @@ export async function updateStandardTask(
 
   if (error) return { error: error.message };
 
+  // Propaga com o motivo (0186): tarefa padrão é mudança de regra (source
+  // 'regra'); o gatilho só cobra o motivo se o prazo das ocorrências mudar.
   const { error: syncError } = await supabase.rpc("sync_standard_task", {
     p_standard: standardId,
+    p_reason: input.reason ?? "",
   });
   if (syncError) {
-    return {
-      error: `Padrão salva, mas falhou ao propagar: ${syncError.message}`,
-    };
+    return { error: syncError.message };
   }
 
   revalidatePath("/admin/tarefas");

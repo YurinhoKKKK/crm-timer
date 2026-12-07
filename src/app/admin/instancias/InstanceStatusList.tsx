@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { TaskStatus } from "@/lib/types";
-import { STATUS_META, isOverdue } from "@/lib/status";
+import { STATUS_META } from "@/lib/status";
 import { formatDuration, formatDue } from "@/lib/format";
 import {
   ShowMore,
@@ -12,6 +12,7 @@ import {
 import LabelChips from "@/components/LabelChips";
 import Person from "@/components/Person";
 import TaskDetailLink from "@/components/TaskDetailLink";
+import TaskFlags from "@/components/TaskFlags";
 import TaskGroupRow from "@/components/TaskGroupRow";
 import { groupTasks, type GroupedRow } from "@/lib/task-grouping";
 import type { Label } from "@/lib/labels";
@@ -22,6 +23,9 @@ export type InstanceItem = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at?: string | null;
+  lateSince?: string | null;
+  rescheduleCount?: number;
   templateId: string | null;
   total_seconds: number;
   companyId: string;
@@ -60,7 +64,6 @@ export default function InstanceStatusList({
 
   function renderItem(r: InstanceItem) {
     const meta = STATUS_META[r.status];
-    const overdue = isOverdue(r.status, r.due_at);
     return (
       <TaskDetailLink
         taskId={r.id}
@@ -76,11 +79,13 @@ export default function InstanceStatusList({
             <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
             {meta.label}
           </span>
-          {overdue && (
-            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
-              Atrasada
-            </span>
-          )}
+          <TaskFlags
+            status={r.status}
+            dueAt={r.due_at}
+            finishedAt={r.finished_at ?? null}
+            lateSince={r.lateSince ?? null}
+            rescheduleCount={r.rescheduleCount ?? 0}
+          />
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-fg-muted">
           <span>{r.companyName}</span>

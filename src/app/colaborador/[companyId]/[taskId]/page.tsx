@@ -15,6 +15,8 @@ import {
 import Timer from "./Timer";
 import TaskRichContent from "@/components/TaskRichContent";
 import { buildTaskRichViews } from "@/lib/task-content";
+import { loadDueChangeHistory } from "@/lib/task-due";
+import TaskDueHistory from "@/components/TaskDueHistory";
 
 type TaskRow = {
   id: string;
@@ -24,6 +26,8 @@ type TaskRow = {
   instructions: string | null;
   status: TaskStatus;
   due_at: string | null;
+  finished_at: string | null;
+  late_since: string | null;
   total_seconds: number;
   completion_note: string | null;
   completion_attachments: unknown;
@@ -66,7 +70,7 @@ export default async function TarefaPage({
   const { data: taskData } = await supabase
     .from("task_instances")
     .select(
-      "id, title, description, description_attachments, instructions, status, due_at, total_seconds, completion_note, completion_attachments, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
+      "id, title, description, description_attachments, instructions, status, due_at, finished_at, late_since, total_seconds, completion_note, completion_attachments, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
     )
     .eq("id", taskId)
     .eq("collaborator_id", profile.id)
@@ -116,6 +120,9 @@ export default async function TarefaPage({
     !!descriptionView.text ||
     descriptionView.attachments.length > 0;
 
+  // Histórico de prazos (0186): a RLS devolve vazio para quem não alcança.
+  const dueChanges = await loadDueChangeHistory(supabase, task.id);
+
   return (
     <AppShell
       user={{
@@ -139,6 +146,14 @@ export default async function TarefaPage({
               </dt>
               <dd className="mt-0.5 text-fg">{formatDue(task.due_at)}</dd>
             </div>
+            {(dueChanges.length > 0 || task.late_since) && (
+              <div>
+                <TaskDueHistory
+                  currentDueAtISO={task.due_at}
+                  changes={dueChanges}
+                />
+              </div>
+            )}
             {hasDescription && (
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-fg-subtle">

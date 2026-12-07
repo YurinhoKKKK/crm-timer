@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase-server";
 import type { TaskStatus } from "@/lib/types";
 import { STATUS_META } from "@/lib/status";
 import { loadLabelsByCompany, type Label } from "@/lib/labels";
+import { loadRescheduleCounts } from "@/lib/task-due";
 import { avatarUrl } from "@/lib/avatar";
 import type { InstanceItem } from "@/app/admin/instancias/InstanceStatusList";
 
@@ -55,6 +56,8 @@ type InstanceRow = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at: string | null;
+  late_since: string | null;
   template_id: string | null;
   total_seconds: number;
   company_id: string;
@@ -87,7 +90,7 @@ export async function loadStatusInstances(
   let query = supabase
     .from("task_instances")
     .select(
-      "id, title, status, due_at, task_date, template_id, total_seconds, company_id, company:companies!task_instances_company_id_fkey(name), collaborator:profiles!task_instances_collaborator_id_fkey(full_name, email, avatar_path)"
+      "id, title, status, due_at, task_date, finished_at, late_since, template_id, total_seconds, company_id, company:companies!task_instances_company_id_fkey(name), collaborator:profiles!task_instances_collaborator_id_fkey(full_name, email, avatar_path)"
     )
     .order("due_at", { ascending: true, nullsFirst: false })
     .limit(CAP + 1);
@@ -97,9 +100,10 @@ export async function loadStatusInstances(
   if (opts.end) query = query.lte("task_date", opts.end);
 
   if (opts.filter === "atrasadas") {
+    // Atraso permanente (0186): aberta vencida OU com late_since carimbado.
     query = query
       .in("status", ["a_fazer", "iniciada"])
-      .lt("due_at", new Date().toISOString());
+      .or(`due_at.lt.${new Date().toISOString()},late_since.not.is.null`);
   } else if (opts.filter) {
     query = query.eq("status", opts.filter);
   }
@@ -112,6 +116,10 @@ export async function loadStatusInstances(
   const allRows = (data as InstanceRow[]) ?? [];
   const truncated = allRows.length > CAP;
   const rows = truncated ? allRows.slice(0, CAP) : allRows;
+  const resched = await loadRescheduleCounts(
+    supabase,
+    rows.map((r) => r.id)
+  );
 
   const items: InstanceItem[] = rows.map((r) => ({
     id: r.id,
@@ -119,6 +127,9 @@ export async function loadStatusInstances(
     status: r.status,
     due_at: r.due_at,
     task_date: r.task_date,
+    finished_at: r.finished_at,
+    lateSince: r.late_since,
+    rescheduleCount: resched.get(r.id) ?? 0,
     templateId: r.template_id,
     total_seconds: r.total_seconds,
     companyId: r.company_id,
@@ -158,6 +169,8 @@ type PeriodRow = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at: string | null;
+  late_since: string | null;
   template_id: string | null;
   total_seconds: number;
   company_id: string;
@@ -197,6 +210,10 @@ export async function loadPeriodInstances(
   const allRows = (data as PeriodRow[]) ?? [];
   const truncated = allRows.length > CAP;
   const rows = truncated ? allRows.slice(0, CAP) : allRows;
+  const resched = await loadRescheduleCounts(
+    supabase,
+    rows.map((r) => r.id)
+  );
 
   const items: InstanceItem[] = rows.map((r) => ({
     id: r.id,
@@ -204,6 +221,9 @@ export async function loadPeriodInstances(
     status: r.status,
     due_at: r.due_at,
     task_date: r.task_date,
+    finished_at: r.finished_at,
+    lateSince: r.late_since,
+    rescheduleCount: resched.get(r.id) ?? 0,
     templateId: r.template_id,
     total_seconds: r.total_seconds,
     companyId: r.company_id,

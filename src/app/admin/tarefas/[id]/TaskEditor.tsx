@@ -152,6 +152,9 @@ export default function TaskEditor({
       : emptyListingForm()
   );
   const [active, setActive] = useState(template.active);
+  // Motivo da mudança de prazo (0186): exigido quando a data/horário muda e há
+  // ocorrências abertas para propagar. Única conta "Reagendada"; diária é regra.
+  const [reason, setReason] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [todayNote, setTodayNote] = useState<TodayGenStatus | null>(null);
@@ -160,6 +163,15 @@ export default function TaskEditor({
   // Pontual quando: listagem; ou tipo "única" (para não-admin, kind é sempre o
   // valor preservado — mas a tela é admin-only).
   const isPunctual = isListing || kind === "unica";
+
+  // O prazo mudou? Única: data de entrega; diária: horário-limite (o que define
+  // o due_at das ocorrências). Listagem não propaga prazo editável aqui.
+  const initialDueTime = template.due_time?.slice(0, 5) ?? "";
+  const prazoChanged =
+    !isListing &&
+    (kind === "unica"
+      ? startDate !== (template.start_date ?? todayISO()) || dueTime !== initialDueTime
+      : dueTime !== initialDueTime);
 
   function toggleWeekday(value: number) {
     setWeekdays((prev) => {
@@ -178,6 +190,10 @@ export default function TaskEditor({
       setErrorMsg("Informe a data da tarefa.");
       return;
     }
+    if (prazoChanged && !reason.trim()) {
+      setErrorMsg("Informe o motivo da alteração de prazo.");
+      return;
+    }
     setStatus("saving");
 
     // Categoria e título NÃO são enviados: o servidor preserva os do molde
@@ -194,6 +210,7 @@ export default function TaskEditor({
       weekdays: Array.from(weekdays),
       endDate,
       active,
+      reason: prazoChanged ? reason.trim() : "",
       templateType: isListing ? "listagem" : "padrao",
       brands: isListing ? listing.brands : [],
       marketplaces: isListing ? Array.from(listing.marketplaces) : [],
@@ -428,6 +445,31 @@ export default function TaskEditor({
           (desmarque para parar a geração diária)
         </span>
       </label>
+
+      {prazoChanged && (
+        <div>
+          <label htmlFor="t-reason" className={labelClass}>
+            Motivo da alteração de prazo{" "}
+            <span className="text-red-600 dark:text-red-400" aria-hidden="true">
+              *
+            </span>
+          </label>
+          <textarea
+            id="t-reason"
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Por que o prazo mudou?"
+            className={inputClass}
+          />
+          {kind === "diaria" && (
+            <p className={`mt-1 ${hintClass}`}>
+              Vale como mudança de regra: grava no histórico das ocorrências
+              abertas, sem marcar Reagendada.
+            </p>
+          )}
+        </div>
+      )}
 
       {status === "error" && errorMsg && (
         <p className="text-sm text-red-600 dark:text-red-400">{errorMsg}</p>

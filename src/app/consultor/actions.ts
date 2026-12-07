@@ -15,6 +15,9 @@ type UpdateTaskInstanceInput = {
   instructions: string;
   dueAt: string | null; // ISO (UTC) ou null
   collaboratorId: string;
+  // Motivo da mudança de prazo (0186). Só é cobrado pelo banco quando o prazo
+  // muda de fato; a tela já o exige nesse caso.
+  reason?: string;
 };
 
 function normalize(value: string): string | null {
@@ -66,22 +69,24 @@ export async function updateTaskInstance(
       ? await sanitizeNoteHtml(input.description)
       : normalize(input.description);
 
-  const { error } = await supabase
-    .from("task_instances")
-    .update({
-      title,
-      description,
-      description_attachments: sanitizeTaskAttachmentInput(
-        input.descriptionAttachments,
-        companyId
-      ),
-      instructions: normalize(input.instructions),
-      due_at: input.dueAt,
-      collaborator_id: input.collaboratorId,
-    })
-    .eq("id", taskId);
+  // Grava pela RPC (0186): ela seta o motivo na MESMA transação do UPDATE para
+  // o gatilho de prazo cobrar/registrar. SECURITY INVOKER: a RLS segue valendo.
+  const { error } = await supabase.rpc("update_task_instance", {
+    p_task: taskId,
+    p_title: title,
+    p_description: description,
+    p_description_attachments: sanitizeTaskAttachmentInput(
+      input.descriptionAttachments,
+      companyId
+    ),
+    p_instructions: normalize(input.instructions),
+    p_due_at: input.dueAt,
+    p_collaborator_id: input.collaboratorId,
+    p_reason: input.reason ?? "",
+  });
 
   if (error) {
+    // Mensagem do gatilho de prazo chega amigável; as demais, cruas.
     return { error: error.message };
   }
 

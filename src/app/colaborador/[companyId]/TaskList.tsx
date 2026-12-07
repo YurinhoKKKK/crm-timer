@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { TaskStatus } from "@/lib/types";
 import { STATUS_META } from "@/lib/status";
+import { rescheduleBadgeLabel } from "@/lib/task-due";
 import { formatDuration, formatDue } from "@/lib/format";
 import { ShowMore, usePaged } from "@/components/ListControls";
 import LabelChips from "@/components/LabelChips";
@@ -21,6 +22,9 @@ export type TaskItem = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at?: string | null;
+  lateSince?: string | null;
+  rescheduleCount?: number;
   templateId: string | null;
   total_seconds: number;
   created_at: string;
@@ -96,8 +100,10 @@ export default function TaskList({
     const meta = STATUS_META[t.status];
     const open = t.status !== "finalizada" && t.status !== "cancelada";
     const dueMs = t.due_at ? new Date(t.due_at).getTime() : null;
-    const overdue = open && dueMs !== null && dueMs < now;
+    // Atraso permanente (0186): aberta com late_since também conta.
+    const overdue = open && (!!t.lateSince || (dueMs !== null && dueMs < now));
     const dueSoon = open && !overdue && dueMs !== null && dueMs - now <= SOON_MS;
+    const reagendada = rescheduleBadgeLabel(t.rescheduleCount ?? 0);
 
     return (
       <TaskDetailLink
@@ -128,6 +134,11 @@ export default function TaskList({
           {overdue && (
             <span className="font-medium text-red-600 dark:text-red-400">
               Atrasada
+            </span>
+          )}
+          {reagendada && (
+            <span className="font-medium text-amber-600 dark:text-amber-400">
+              {reagendada}
             </span>
           )}
           {dueSoon && (

@@ -22,6 +22,7 @@ import {
 import { ComboFilter, type ComboOption } from "@/components/Combobox";
 import { inputClass, labelClass, btnPrimary, btnSecondary } from "@/lib/ui";
 import TaskDetailLink from "@/components/TaskDetailLink";
+import TaskFlags from "@/components/TaskFlags";
 import Avatar from "@/components/Avatar";
 import {
   creatorOriginSuffix,
@@ -462,6 +463,13 @@ function TaskRow({
               <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
               {meta.label}
             </span>
+            <TaskFlags
+              status={task.status}
+              dueAt={task.dueAt}
+              finishedAt={task.finishedAt}
+              lateSince={task.lateSince}
+              rescheduleCount={task.rescheduleCount}
+            />
             {hasAdjustments && (
               <span
                 className="cursor-help rounded-full border border-amber-300/60 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase-server";
 import { addDays } from "@/lib/period";
 import { avatarUrl } from "@/lib/avatar";
 import type { TaskStatus } from "@/lib/types";
+import { loadRescheduleCounts } from "@/lib/task-due";
 import type { Adjustment, CollaboratorTask, TaskOrder } from "./collaborator-tasks";
 
 // Passo 16 — Correção de tempo pelo admin (com auditoria).
@@ -130,6 +131,7 @@ type PageRow = {
   due_at: string | null;
   task_date: string;
   finished_at: string | null;
+  late_since: string | null;
   total_seconds: number;
   company_id: string;
   company_name: string | null;
@@ -187,6 +189,7 @@ export async function loadCollaboratorTasks(
 
   const rows = (data as PageRow[]) ?? [];
   const total = rows.length > 0 ? Number(rows[0].total_count) : 0;
+  const resched = await loadRescheduleCounts(supabase, rows.map((r) => r.id));
   const tasks: CollaboratorTask[] = rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -194,6 +197,8 @@ export async function loadCollaboratorTasks(
     dueAt: r.due_at,
     taskDate: r.task_date,
     finishedAt: r.finished_at,
+    lateSince: r.late_since,
+    rescheduleCount: resched.get(r.id) ?? 0,
     totalSeconds: r.total_seconds,
     companyId: r.company_id,
     companyName: r.company_name ?? "(empresa removida)",

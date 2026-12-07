@@ -7,6 +7,7 @@ import LabelChips from "@/components/LabelChips";
 import CompanyNotes from "@/components/company-central/CompanyNotes";
 import { loadCompanyLabels } from "@/lib/labels";
 import { loadCompanyNotes } from "@/lib/notes";
+import { loadRescheduleCounts } from "@/lib/task-due";
 import { btnSecondary } from "@/lib/ui";
 import PausedCompanyBanner from "@/components/company-groups/PausedCompanyBanner";
 import TaskList, { type TaskItem } from "./TaskList";
@@ -38,7 +39,7 @@ export default async function ColaboradorEmpresaPage({
   // carregado.
   const CAP = 300;
   const TASK_SELECT =
-    "id, title, status, due_at, task_date, template_id, total_seconds, created_at";
+    "id, title, status, due_at, task_date, finished_at, late_since, template_id, total_seconds, created_at";
   const scoped = () =>
     supabase
       .from("task_instances")
@@ -100,16 +101,28 @@ export default async function ColaboradorEmpresaPage({
     loadCompanyNotes(supabase, companyId),
   ]);
 
-  type TaskRow = Omit<TaskItem, "templateId"> & { template_id: string | null };
-  const tasks: TaskItem[] = [
+  type TaskRow = Omit<TaskItem, "templateId"> & {
+    template_id: string | null;
+    finished_at: string | null;
+    late_since: string | null;
+  };
+  const taskRows = [
     ...((openData as TaskRow[]) ?? []),
     ...((closedData as TaskRow[]) ?? []),
-  ].map((r) => ({
+  ];
+  const resched = await loadRescheduleCounts(
+    supabase,
+    taskRows.map((r) => r.id)
+  );
+  const tasks: TaskItem[] = taskRows.map((r) => ({
     id: r.id,
     title: r.title,
     status: r.status,
     due_at: r.due_at,
     task_date: r.task_date,
+    finished_at: r.finished_at,
+    lateSince: r.late_since,
+    rescheduleCount: resched.get(r.id) ?? 0,
     templateId: r.template_id,
     total_seconds: r.total_seconds,
     created_at: r.created_at,

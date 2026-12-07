@@ -15,6 +15,7 @@ import {
 } from "@/lib/creator";
 import type { TaskKind, TaskStatus, TemplateType } from "@/lib/types";
 import { buildTaskRichViews, type TaskRichView } from "@/lib/task-content";
+import { loadDueChangeHistory, type DueChangeView } from "@/lib/task-due";
 
 // Detalhe COMPLETO de uma tarefa (instância) para o painel unificado
 // (TaskDetailSheet): o que a tarefa é, quem faz, quem criou — e, se feita,
@@ -53,6 +54,11 @@ export type TaskDetail = {
   due_at: string | null;
   task_date: string;
   finished_at: string | null;
+  // Atraso permanente (0186) + reagendamentos: alimentam as etiquetas e o
+  // histórico de prazos do painel.
+  lateSince: string | null;
+  rescheduleCount: number;
+  dueChanges: DueChangeView[];
   description: string | null;
   instructions: string | null;
   // Descrição e resumo PRONTOS para exibir: HTML sanitizado + anexos com URL
@@ -99,6 +105,7 @@ type InstanceRow = {
   task_date: string;
   created_at: string;
   finished_at: string | null;
+  late_since: string | null;
   total_seconds: number;
   completion_note: string | null;
   completion_attachments: unknown;
@@ -139,7 +146,7 @@ export async function getTaskDetail(
       supabase
         .from("task_instances")
         .select(
-          "id, title, description, description_attachments, instructions, status, due_at, task_date, created_at, finished_at, total_seconds, completion_note, completion_attachments, note_sent_whatsapp, client_hidden, company_id, collaborator_id, template_id, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(kind, template_type, created_by, created_at, standard_task_id)"
+          "id, title, description, description_attachments, instructions, status, due_at, task_date, created_at, finished_at, late_since, total_seconds, completion_note, completion_attachments, note_sent_whatsapp, client_hidden, company_id, collaborator_id, template_id, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(kind, template_type, created_by, created_at, standard_task_id)"
         )
         .eq("id", taskId)
         .maybeSingle(),
@@ -156,7 +163,7 @@ export async function getTaskDetail(
 
   // Satélites em paralelo. Cada leitura tem a própria RLS (ta_select,
   // lb_select, lr_select) alinhada à visibilidade da tarefa.
-  const [labels, adjustmentsRes, listing, listingResults, runningRes] =
+  const [labels, adjustmentsRes, listing, listingResults, runningRes, dueChanges] =
     await Promise.all([
       loadCompanyLabels(supabase, task.company_id),
       supabase
@@ -178,7 +185,18 @@ export async function getTaskDetail(
         .is("ended_at", null)
         .order("started_at", { ascending: true })
         .limit(1),
+      loadDueChangeHistory(supabase, task.id),
     ]);
+
+  // "Reagendada" conta só adiamentos de usuário/legado (mudança de regra fica no
+  // histórico mas não conta).
+  const rescheduleCount = dueChanges.filter(
+    (c) =>
+      (c.source === "usuario" || c.source === "legado") &&
+      !!c.newDueAtISO &&
+      !!c.oldDueAtISO &&
+      new Date(c.newDueAtISO).getTime() > new Date(c.oldDueAtISO).getTime()
+  ).length;
 
   const adjustmentRows = (adjustmentsRes.data as AdjustmentRow[]) ?? [];
   const runningRow =
@@ -291,6 +309,9 @@ export async function getTaskDetail(
       due_at: task.due_at,
       task_date: task.task_date,
       finished_at: task.finished_at,
+      lateSince: task.late_since,
+      rescheduleCount,
+      dueChanges,
       description: task.description,
       instructions: task.instructions,
       descriptionView,

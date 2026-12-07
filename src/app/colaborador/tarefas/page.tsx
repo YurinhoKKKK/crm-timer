@@ -6,6 +6,7 @@ import TaskInstanceList, {
 } from "@/components/TaskInstanceList";
 import type { ComboOption } from "@/components/Combobox";
 import { loadAllLabelsByCompany, type Label } from "@/lib/labels";
+import { loadRescheduleCounts } from "@/lib/task-due";
 import { tradeHint } from "@/lib/company-name";
 
 type Joined<T> = T | T[] | null;
@@ -16,6 +17,8 @@ type InstanceRow = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at: string | null;
+  late_since: string | null;
   template_id: string | null;
   total_seconds: number;
   company_id: string;
@@ -35,7 +38,7 @@ function first<T>(value: Joined<T>): T | null {
 const CAP = 300;
 
 const INSTANCE_SELECT =
-  "id, title, status, due_at, task_date, template_id, total_seconds, company_id, collaborator_id, company:companies!task_instances_company_id_fkey(name, trade_name), template:task_templates!task_instances_template_id_fkey(kind)";
+  "id, title, status, due_at, task_date, finished_at, late_since, template_id, total_seconds, company_id, collaborator_id, company:companies!task_instances_company_id_fkey(name, trade_name), template:task_templates!task_instances_template_id_fkey(kind)";
 
 export default async function ColaboradorTarefasPage() {
   const { supabase, profile } = await guardRole([
@@ -73,6 +76,7 @@ export default async function ColaboradorTarefasPage() {
   const truncated = openAll.length > CAP || closedAll.length > CAP;
   const rows = [...openAll.slice(0, CAP), ...closedAll.slice(0, CAP)];
   const groupStats = statsRes.data ?? [];
+  const resched = await loadRescheduleCounts(supabase, rows.map((r) => r.id));
 
   const items: TaskInstanceItem[] = rows.map((r) => {
     const company = first(r.company);
@@ -82,6 +86,9 @@ export default async function ColaboradorTarefasPage() {
       status: r.status,
       due_at: r.due_at,
       task_date: r.task_date,
+      finished_at: r.finished_at,
+      lateSince: r.late_since,
+      rescheduleCount: resched.get(r.id) ?? 0,
       templateId: r.template_id,
       total_seconds: r.total_seconds,
       kind: first(r.template)?.kind ?? null,

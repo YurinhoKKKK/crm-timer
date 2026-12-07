@@ -135,7 +135,11 @@ function StandardRow({
   // Reativação (separada e explícita) das tarefas nas empresas.
   const [reactivating, setReactivating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Motivo da mudança de regra de prazo (0186): exigido quando o horário muda.
+  const [reason, setReason] = useState("");
   const [isPending, startTransition] = useTransition();
+
+  const prazoChanged = form.dueTime !== (item.due_time?.slice(0, 5) ?? "");
 
   const catalogInactive = item.taskCatalogInactive;
   const individualInactive = item.taskInactive - item.taskCatalogInactive;
@@ -181,6 +185,10 @@ function StandardRow({
       setError(`Escolha o responsável da empresa "${missing.label}".`);
       return;
     }
+    if (prazoChanged && !reason.trim()) {
+      setError("Informe o motivo da alteração de prazo.");
+      return;
+    }
 
     // Primeiro o molde (propaga às instâncias a_fazer das empresas atuais),
     // depois os vínculos de empresa (cria/atualiza/desativa). Preserva a situação
@@ -193,6 +201,7 @@ function StandardRow({
       dueTime: form.dueTime,
       weekdays: Array.from(form.weekdays),
       active: item.active,
+      reason: prazoChanged ? reason.trim() : "",
     });
     if (actionError) {
       setError(actionError);
@@ -233,6 +242,32 @@ function StandardRow({
             value={form}
             onChange={patch}
           />
+
+          {prazoChanged && (
+            <div>
+              <label
+                htmlFor={`edit-${item.id}-reason`}
+                className="mb-1 block text-sm font-medium text-fg"
+              >
+                Motivo da alteração de prazo{" "}
+                <span className="text-red-600 dark:text-red-400" aria-hidden="true">
+                  *
+                </span>
+              </label>
+              <textarea
+                id={`edit-${item.id}-reason`}
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Por que o horário mudou?"
+                className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg shadow-sm focus:border-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+              />
+              <p className="mt-1 text-xs text-fg-subtle">
+                Mudança de regra: grava no histórico das ocorrências abertas em
+                todas as empresas, sem marcar Reagendada.
+              </p>
+            </div>
+          )}
 
           {companies.length > 0 && collaborators.length > 0 && (
             <fieldset className="border-t border-line pt-4">

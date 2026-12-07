@@ -5,8 +5,8 @@ import {
   STATUS_META,
   STATUS_FILTER_OPTIONS,
   matchesStatusFilter,
-  isOverdue,
 } from "@/lib/status";
+import TaskFlags from "@/components/TaskFlags";
 import { formatDuration, formatDue } from "@/lib/format";
 import LabelChips from "@/components/LabelChips";
 import Person from "@/components/Person";
@@ -65,7 +65,8 @@ export default function CompanyTaskList({
     const q = norm(query.trim());
     const filtered = tasks.filter((t) => {
       if (q && !norm(t.title).includes(q)) return false;
-      if (!matchesStatusFilter(status, t.status, t.due_at, now)) return false;
+      if (!matchesStatusFilter(status, t.status, t.due_at, now, t.lateSince))
+        return false;
       return true;
     });
 
@@ -98,7 +99,6 @@ export default function CompanyTaskList({
 
   function renderTask(t: CentralTaskItem) {
     const meta = STATUS_META[t.status];
-    const overdue = isOverdue(t.status, t.due_at, now);
     return (
       <TaskDetailLink
         taskId={t.id}
@@ -114,11 +114,14 @@ export default function CompanyTaskList({
             <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
             {meta.label}
           </span>
-          {overdue && (
-            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
-              Atrasada
-            </span>
-          )}
+          <TaskFlags
+            status={t.status}
+            dueAt={t.due_at}
+            finishedAt={t.finished_at}
+            lateSince={t.lateSince}
+            rescheduleCount={t.rescheduleCount}
+            nowMs={now}
+          />
         </div>
         {labels.length > 0 && <LabelChips labels={labels} className="mt-2" />}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-subtle">

@@ -35,6 +35,8 @@ export type CollaboratorTask = {
   dueAt: string | null;
   taskDate: string;
   finishedAt: string | null;
+  lateSince: string | null;
+  rescheduleCount: number;
   totalSeconds: number;
   companyId: string;
   companyName: string;

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { STATUS_META, isOverdue } from "@/lib/status";
+import { STATUS_META, taskIsLate } from "@/lib/status";
+import TaskFlags from "@/components/TaskFlags";
+import TaskDueHistory from "@/components/TaskDueHistory";
 import { formatDuration, formatDue } from "@/lib/format";
 import { btnPrimary, btnSecondary, inputClass, labelClass } from "@/lib/ui";
 import { adjustTaskTime } from "@/app/admin/colaboradores/[id]/actions";
@@ -76,7 +78,10 @@ export default function TaskDetailSheet({
   if (typeof document === "undefined") return null;
 
   const meta = detail ? STATUS_META[detail.status] : null;
-  const overdue = detail ? isOverdue(detail.status, detail.due_at) : false;
+  // "overdue" (estilo do prazo em vermelho) segue a regra permanente agora.
+  const overdue = detail
+    ? taskIsLate(detail.status, detail.due_at, detail.finished_at, detail.lateSince)
+    : false;
 
   // Portal no body (mesma razão do BreakdownPanel). z-sheet (60): por cima de
   // outros painéis/modais (z-overlay, 50) e do pill do timer (z-pill, 45).
@@ -113,11 +118,13 @@ export default function TaskDetailSheet({
                       {meta.label}
                     </span>
                   )}
-                  {overdue && (
-                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">
-                      Atrasada
-                    </span>
-                  )}
+                  <TaskFlags
+                    status={detail.status}
+                    dueAt={detail.due_at}
+                    finishedAt={detail.finished_at}
+                    lateSince={detail.lateSince}
+                    rescheduleCount={detail.rescheduleCount}
+                  />
                   {detail.kindLabel && (
                     <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 text-xs text-fg-muted">
                       {detail.kindLabel}
@@ -182,6 +189,14 @@ export default function TaskDetailSheet({
                   </dd>
                 </div>
               </dl>
+
+              {/* Histórico de prazos (0186): prazo atual + cada mudança */}
+              {(detail.dueChanges.length > 0 || detail.lateSince) && (
+                <TaskDueHistory
+                  currentDueAtISO={detail.due_at}
+                  changes={detail.dueChanges}
+                />
+              )}
 
               {/* Ajustes manuais de tempo (auditoria) */}
               {detail.adjustments.length > 0 && (

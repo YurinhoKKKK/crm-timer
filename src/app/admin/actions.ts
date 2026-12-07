@@ -563,6 +563,9 @@ type TaskTemplateInput = {
   weekdays: number[]; // 0-6 (usado em "diaria")
   endDate: string; // YYYY-MM-DD (opcional, "diaria")
   active?: boolean; // só aplicado na edição
+  // Motivo da mudança de prazo (0186): cobrado pelo banco só quando o prazo das
+  // ocorrências muda na propagação. Vazio quando o prazo não muda.
+  reason?: string;
   // Listagem de marcas (passo 22): campos próprios. templateType é DERIVADO da
   // categoria; mantido opcional por compat.
   templateType?: TemplateType;
@@ -975,12 +978,15 @@ export async function updateTaskTemplate(
     }
   }
 
-  // Propaga a edição para as instâncias ainda não iniciadas (a_fazer).
+  // Propaga a edição para as instâncias ainda não iniciadas (a_fazer). O motivo
+  // (0186) só é cobrado pelo gatilho se o prazo mudar; a tela o exige nesse
+  // caso. Única vira source 'usuario' (conta Reagendada); diária vira 'regra'.
   const { error: syncError } = await supabase.rpc("sync_template_instances", {
     p_template: templateId,
+    p_reason: input.reason ?? "",
   });
   if (syncError) {
-    return { error: `Tarefa salva, mas falhou ao propagar: ${syncError.message}` };
+    return { error: syncError.message };
   }
 
   // Diária: gera a ocorrência de HOJE se hoje passou a fazer parte da recorrência

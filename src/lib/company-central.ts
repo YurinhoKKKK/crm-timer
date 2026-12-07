@@ -20,6 +20,7 @@ import {
   type CreatorInfo,
   type InstanceTemplate,
 } from "@/lib/creator";
+import { loadRescheduleCounts } from "@/lib/task-due";
 
 // Central da empresa (Passo 19). Carregador compartilhado por admin e consultor:
 // mesma leitura de dados, RLS escopando quem vê o quê. Os agregados pesados
@@ -35,7 +36,7 @@ export type Period = "hoje" | "7d" | "30d" | "tudo";
 const TASK_CAP = 300;
 
 const CENTRAL_TASK_SELECT =
-  "id, title, status, due_at, task_date, template_id, created_at, total_seconds, completion_note, collaborator:profiles!task_instances_collaborator_id_fkey(full_name, email, avatar_path), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)";
+  "id, title, status, due_at, task_date, finished_at, late_since, created_at, total_seconds, completion_note, template_id, collaborator:profiles!task_instances_collaborator_id_fkey(full_name, email, avatar_path), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)";
 
 type Joined<T> = T | T[] | null;
 function first<T>(value: Joined<T>): T | null {
@@ -90,6 +91,9 @@ export type CentralTaskItem = {
   status: TaskStatus;
   due_at: string | null;
   task_date: string;
+  finished_at: string | null;
+  lateSince: string | null;
+  rescheduleCount: number;
   templateId: string | null;
   created_at: string;
   total_seconds: number;
@@ -394,6 +398,8 @@ export async function loadCompanyCentral(
     status: TaskStatus;
     due_at: string | null;
     task_date: string;
+    finished_at: string | null;
+    late_since: string | null;
     template_id: string | null;
     created_at: string;
     total_seconds: number;
@@ -426,6 +432,12 @@ export async function loadCompanyCentral(
   );
   perf.done();
 
+  // Reagendamentos das tarefas da tela (uma ida ao banco; só conta usuario/legado).
+  const rescheduleCounts = await loadRescheduleCounts(
+    supabase,
+    taskRows.map((r) => r.id)
+  );
+
   const tasks: CentralTaskItem[] = taskRows.map((r) => {
     const collab = first(r.collaborator);
     return {
@@ -434,6 +446,9 @@ export async function loadCompanyCentral(
       status: r.status,
       due_at: r.due_at,
       task_date: r.task_date,
+      finished_at: r.finished_at,
+      lateSince: r.late_since,
+      rescheduleCount: rescheduleCounts.get(r.id) ?? 0,
       templateId: r.template_id,
       created_at: r.created_at,
       total_seconds: r.total_seconds,
@@ -446,6 +461,7 @@ export async function loadCompanyCentral(
   });
 
   // --- Atrasadas / pendentes em destaque (a partir da lista carregada) ---
+  // Atraso permanente (0186): aberta com late_since também entra.
   const now = Date.now();
   const attention: CentralAttentionItem[] = tasks
     .filter((t) => t.status === "a_fazer" || t.status === "iniciada")
@@ -456,7 +472,8 @@ export async function loadCompanyCentral(
       due_at: t.due_at,
       collaboratorName: t.collaboratorName,
       collaboratorAvatarUrl: t.collaboratorAvatarUrl,
-      overdue: !!t.due_at && new Date(t.due_at).getTime() < now,
+      overdue:
+        !!t.lateSince || (!!t.due_at && new Date(t.due_at).getTime() < now),
     }))
     .sort((a, b) => {
       if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;

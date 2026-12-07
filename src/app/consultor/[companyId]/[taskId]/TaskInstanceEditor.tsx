@@ -64,17 +64,28 @@ export default function TaskInstanceEditor({
   const [descriptionUploading, setDescriptionUploading] = useState(false);
   const descriptionSessionRef = useRef<EditorUploadSession | null>(null);
   const [instructions, setInstructions] = useState(initial.instructions ?? "");
-  const [dueAtLocal, setDueAtLocal] = useState(isoToLocalInput(initial.due_at));
+  const initialDueLocal = isoToLocalInput(initial.due_at);
+  const [dueAtLocal, setDueAtLocal] = useState(initialDueLocal);
   const [collaboratorId, setCollaboratorId] = useState(initial.collaborator_id);
+  // Motivo da mudança de prazo (0186): obrigatório só quando o prazo muda.
+  const [reason, setReason] = useState("");
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
+  const dueChanged = dueAtLocal !== initialDueLocal;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setStatus("saving");
     setErrorMsg(null);
 
+    if (dueChanged && !reason.trim()) {
+      setStatus("error");
+      setErrorMsg("Informe o motivo da alteração de prazo.");
+      return;
+    }
+
+    setStatus("saving");
     const { error } = await updateTaskInstance(taskId, companyId, {
       title,
       description,
@@ -82,6 +93,7 @@ export default function TaskInstanceEditor({
       instructions,
       dueAt: localInputToIso(dueAtLocal),
       collaboratorId,
+      reason: dueChanged ? reason.trim() : "",
     });
 
     if (error) {
@@ -171,6 +183,25 @@ export default function TaskInstanceEditor({
           />
         </div>
       </div>
+
+      {dueChanged && (
+        <div>
+          <label htmlFor="ti-reason" className={labelClass}>
+            Motivo da alteração de prazo{" "}
+            <span className="text-red-600 dark:text-red-400" aria-hidden="true">
+              *
+            </span>
+          </label>
+          <textarea
+            id="ti-reason"
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Por que o prazo mudou?"
+            className={inputClass}
+          />
+        </div>
+      )}
 
       {status === "error" && errorMsg && (
         <p className="text-sm text-red-600 dark:text-red-400">{errorMsg}</p>

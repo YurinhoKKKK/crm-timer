@@ -42,29 +42,58 @@ export const STATUS_FILTER_OPTIONS: { value: string; label: string }[] = [
   { value: OVERDUE_FILTER, label: "Atrasada" },
 ];
 
-// Atrasada = tarefa em aberto (a fazer/iniciada) com prazo vencido. due_at é
-// timestamptz gravado no fuso de Brasília (migration 0019) — instante absoluto,
-// então a comparação por epoch vale em qualquer fuso.
+// Atrasada em ABERTO = tarefa a fazer/iniciada vencida, OU com atraso permanente
+// (late_since). due_at é timestamptz no fuso de Brasília (migration 0019) —
+// instante absoluto, então a comparação por epoch vale em qualquer fuso.
+// lateSince (migration 0186): primeiro prazo vencido carimbado ao prolongar um
+// prazo já vencido; uma vez atrasada, sempre atrasada.
 export function isOverdue(
   status: TaskStatus,
   dueAt: string | null,
+  nowMs: number = Date.now(),
+  lateSince: string | null = null
+): boolean {
+  if (status !== "a_fazer" && status !== "iniciada") return false;
+  if (lateSince) return true;
+  return !!dueAt && new Date(dueAt).getTime() < nowMs;
+}
+
+// REGRA ÚNICA de "atrasada" (espelha o helper SQL task_is_late, migration 0186):
+// late_since não nulo (permanente) OU aberta e vencida OU finalizada depois do
+// prazo. Usada pela etiqueta "Atrasada" em toda tela.
+export function taskIsLate(
+  status: TaskStatus,
+  dueAt: string | null,
+  finishedAt: string | null,
+  lateSince: string | null,
   nowMs: number = Date.now()
 ): boolean {
-  return (
+  if (lateSince) return true;
+  if (
     (status === "a_fazer" || status === "iniciada") &&
     !!dueAt &&
     new Date(dueAt).getTime() < nowMs
+  ) {
+    return true;
+  }
+  return (
+    status === "finalizada" &&
+    !!finishedAt &&
+    !!dueAt &&
+    new Date(finishedAt).getTime() > new Date(dueAt).getTime()
   );
 }
 
-// Aplica o valor escolhido no filtro de status (um TaskStatus ou "atrasada").
+// Aplica o valor escolhido no filtro de status (um TaskStatus ou "atrasada"). O
+// recorte "atrasada" considera o atraso permanente (late_since) para as abertas.
 export function matchesStatusFilter(
   filter: string,
   status: TaskStatus,
   dueAt: string | null,
-  nowMs?: number
+  nowMs?: number,
+  lateSince: string | null = null
 ): boolean {
   if (!filter) return true;
-  if (filter === OVERDUE_FILTER) return isOverdue(status, dueAt, nowMs);
+  if (filter === OVERDUE_FILTER) return isOverdue(status, dueAt, nowMs, lateSince);
   return status === filter;
 }

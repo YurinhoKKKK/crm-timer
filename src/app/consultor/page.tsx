@@ -18,6 +18,8 @@ import {
 } from "@/lib/company-groups";
 import { perfRoute } from "@/lib/perf";
 import { currentMonth, monthToDate, type DayColor } from "@/lib/followup";
+import LateStageCards from "@/components/late/LateStageCards";
+import { loadLateCounts } from "@/lib/task-late";
 
 type PersonOption = { id: string; full_name: string; email: string };
 
@@ -65,6 +67,7 @@ export default async function ConsultorPage() {
     startedOnByCompany,
     responsiblesByCompany,
     groups,
+    lateCountsRes,
   ] = await Promise.all([
     // RLS (companies_select) limita às empresas atribuídas a este consultor.
     // group_id alimenta as seções por grupo (resolveCompanyGroupId).
@@ -111,6 +114,9 @@ export default async function ConsultorPage() {
     // ordem, a cor e o kind das seções (grupo parado nasce recolhido e avisa ao
     // criar tarefa). A RLS de companies NÃO muda: só deixa de esconder as paradas.
     perf.timed("company_groups (seções)", loadCompanyGroups(supabase)),
+    // Atrasos do time (0190): as 4 etapas das empresas deste consultor,
+    // agregadas no banco (gate na própria RPC).
+    perf.timed("rpc late_counts (team)", loadLateCounts(supabase, "team")),
   ]);
   perf.done();
 
@@ -205,6 +211,19 @@ export default async function ConsultorPage() {
               pausedGroupByCompany={pausedGroupByCompany}
             />
           )}
+
+          {/* Atrasos do time (0190): contador clicável das 4 etapas. */}
+          <section className="mb-6">
+            <h2 className="mb-3 text-sm font-medium text-fg-muted">
+              Atrasos do time
+            </h2>
+            <LateStageCards
+              scope="team"
+              compact
+              counts={lateCountsRes.counts}
+              hrefFor={(s) => `/atrasos-equipe?etapa=${s}`}
+            />
+          </section>
 
           <h2 className="mb-3 mt-2 text-sm font-medium text-fg-muted">
             Minhas empresas

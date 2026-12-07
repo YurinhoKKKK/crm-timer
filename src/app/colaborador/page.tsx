@@ -10,6 +10,9 @@ import { loadCompanyGroups, loadCompanyGroupMap } from "@/lib/company-groups";
 import { loadAttendanceContext } from "@/lib/attendance";
 import { loadResponsibleChipsByCompany } from "@/lib/people";
 import { perfRoute } from "@/lib/perf";
+import LateStageCards from "@/components/late/LateStageCards";
+import LatePendingModal from "@/components/LatePendingModal";
+import { loadLateCounts, loadLateList } from "@/lib/task-late";
 
 type CompanyCountRow = {
   company_id: string;
@@ -43,6 +46,8 @@ export default async function ColaboradorPage() {
     groups,
     groupByCompany,
     attendanceCtx,
+    lateCountsRes,
+    latePendingRes,
   ] = await Promise.all([
     perf.timed(
       "rpc collaborator_portfolio (do usuário)",
@@ -64,6 +69,13 @@ export default async function ColaboradorPage() {
     perf.timed("companies group_id (mapa)", loadCompanyGroupMap(supabase)),
     // Cronômetro de atendimento (calibração): só retorna dados p/ quem tem a flag.
     perf.timed("attendance_context", loadAttendanceContext(supabase, profile.id)),
+    // Meus atrasos (0190): as 4 etapas agregadas no banco + as pendências
+    // (lista da janela de cobrança), na mesma onda.
+    perf.timed("rpc late_counts (mine)", loadLateCounts(supabase, "mine")),
+    perf.timed(
+      "rpc late_list (pendencias)",
+      loadLateList(supabase, "mine", "pendentes")
+    ),
   ]);
   perf.done();
 
@@ -108,6 +120,26 @@ export default async function ColaboradorPage() {
       title="Minhas empresas"
       subtitle={`Bem-vindo, ${profile.full_name}`}
     >
+      {/* Meus atrasos (0190): as 4 etapas, clicáveis (estilo dos cards do
+          Dashboard). A janela de cobrança abre quando há pendência; "Depois"
+          adia e ela volta na próxima entrada no painel. */}
+      <section className="mb-6">
+        <h2 className="mb-3 text-sm font-medium text-fg-muted">Meus atrasos</h2>
+        <LateStageCards
+          scope="mine"
+          compact
+          counts={lateCountsRes.counts}
+          hrefFor={(s) => `/colaborador/atrasos?etapa=${s}`}
+        />
+      </section>
+      <LatePendingModal
+        items={latePendingRes.items.map((i) => ({
+          id: i.id,
+          title: i.title,
+          companyName: i.companyName,
+          dueAtISO: i.dueAtISO,
+        }))}
+      />
       {error ? (
         <div className="rounded-xl border border-red-300/60 bg-red-50 p-6 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
           Erro ao carregar suas tarefas: {error.message}

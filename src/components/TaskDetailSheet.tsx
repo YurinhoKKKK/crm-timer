@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { STATUS_META, taskIsLate } from "@/lib/status";
 import TaskFlags from "@/components/TaskFlags";
 import TaskDueHistory from "@/components/TaskDueHistory";
+import TaskLateJustifications from "@/components/TaskLateJustifications";
 import { formatDuration, formatDue } from "@/lib/format";
 import { btnPrimary, btnSecondary, inputClass, labelClass } from "@/lib/ui";
 import { adjustTaskTime } from "@/app/admin/colaboradores/[id]/actions";
@@ -196,6 +197,11 @@ export default function TaskDetailSheet({
                   currentDueAtISO={detail.due_at}
                   changes={detail.dueChanges}
                 />
+              )}
+
+              {/* Justificativas de atraso (0190): por prazo vencido */}
+              {detail.justifications.length > 0 && (
+                <TaskLateJustifications items={detail.justifications} />
               )}
 
               {/* Ajustes manuais de tempo (auditoria) */}

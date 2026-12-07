@@ -17,6 +17,16 @@ import TaskRichContent from "@/components/TaskRichContent";
 import { buildTaskRichViews } from "@/lib/task-content";
 import { loadDueChangeHistory } from "@/lib/task-due";
 import TaskDueHistory from "@/components/TaskDueHistory";
+import TaskLateJustifications from "@/components/TaskLateJustifications";
+import { loadTaskJustifications } from "@/lib/task-late";
+import type { TaskKind } from "@/lib/types";
+
+// Template com os campos extras do atraso (0190): padrão diária nunca pede
+// justificativa.
+type TplRow = InstanceTemplate & {
+  from_standard: boolean | null;
+  kind: TaskKind;
+};
 
 type TaskRow = {
   id: string;
@@ -35,7 +45,7 @@ type TaskRow = {
   template_id: string | null;
   created_at: string;
   company: { name: string } | { name: string }[] | null;
-  template: InstanceTemplate | InstanceTemplate[] | null;
+  template: TplRow | TplRow[] | null;
 };
 
 function first<T>(value: T | T[] | null): T | null {
@@ -70,7 +80,7 @@ export default async function TarefaPage({
   const { data: taskData } = await supabase
     .from("task_instances")
     .select(
-      "id, title, description, description_attachments, instructions, status, due_at, finished_at, late_since, total_seconds, completion_note, completion_attachments, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id)"
+      "id, title, description, description_attachments, instructions, status, due_at, finished_at, late_since, total_seconds, completion_note, completion_attachments, company_id, template_id, created_at, company:companies!task_instances_company_id_fkey(name), template:task_templates!task_instances_template_id_fkey(created_by, created_at, standard_task_id, from_standard, kind)"
     )
     .eq("id", taskId)
     .eq("collaborator_id", profile.id)
@@ -120,8 +130,33 @@ export default async function TarefaPage({
     !!descriptionView.text ||
     descriptionView.attachments.length > 0;
 
-  // Histórico de prazos (0186): a RLS devolve vazio para quem não alcança.
-  const dueChanges = await loadDueChangeHistory(supabase, task.id);
+  // Histórico de prazos (0186) + justificativas de atraso (0190).
+  const [dueChanges, justifications] = await Promise.all([
+    loadDueChangeHistory(supabase, task.id),
+    loadTaskJustifications(supabase, task.id),
+  ]);
+
+  // Motivo do atraso obrigatório ao finalizar (0190/0191): tarefa aberta e
+  // vencida, não padrão diária, sem justificativa para o due_at ATUAL. O
+  // banco (gatilho da 0191) é a garantia; aqui a tela coleta o motivo.
+  const isOpen = task.status === "a_fazer" || task.status === "iniciada";
+  const isDailyStandard =
+    !!template && !!template.from_standard && template.kind === "diaria";
+  let lateReasonRequired = false;
+  if (
+    isOpen &&
+    !isDailyStandard &&
+    task.due_at &&
+    new Date(task.due_at).getTime() < Date.now()
+  ) {
+    const { data: justified } = await supabase
+      .from("task_late_justifications")
+      .select("id")
+      .eq("task_id", task.id)
+      .eq("missed_due_at", task.due_at)
+      .maybeSingle();
+    lateReasonRequired = !justified;
+  }
 
   return (
     <AppShell
@@ -152,6 +187,11 @@ export default async function TarefaPage({
                   currentDueAtISO={task.due_at}
                   changes={dueChanges}
                 />
+              </div>
+            )}
+            {justifications.length > 0 && (
+              <div>
+                <TaskLateJustifications items={justifications} />
               </div>
             )}
             {hasDescription && (
@@ -200,6 +240,7 @@ export default async function TarefaPage({
           status={task.status}
           totalSeconds={task.total_seconds}
           openStartedAt={openEntry?.started_at ?? null}
+          lateReasonRequired={lateReasonRequired}
           completionView={completionView}
           listing={
             listing

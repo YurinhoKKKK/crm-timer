@@ -41,6 +41,7 @@ export default function Timer({
   status,
   totalSeconds,
   openStartedAt,
+  lateReasonRequired = false,
   completionView,
   listing,
   listingResults,
@@ -52,6 +53,10 @@ export default function Timer({
   status: TaskStatus;
   totalSeconds: number;
   openStartedAt: string | null;
+  // Tarefa vencida (não padrão diária) sem justificativa do prazo atual
+  // (0190/0191): finalizar passa a exigir o motivo do atraso — o banco
+  // recusa sem ele, a tela coleta.
+  lateReasonRequired?: boolean;
   // Resumo da finalização PRONTO para exibir (HTML sanitizado + anexos com URL
   // assinada, ou texto puro antigo) — montado no servidor.
   completionView: TaskRichView | null;
@@ -85,6 +90,8 @@ export default function Timer({
   // Texto do resumo recém-enviado (exibição imediata até o refresh trazer a
   // view completa do servidor).
   const [justFinishedText, setJustFinishedText] = useState<string | null>(null);
+  // Motivo do atraso (0190): obrigatório quando lateReasonRequired.
+  const [lateReason, setLateReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   // Decisão 5 / ajuste 4: iniciar a tarefa encerra o timer de reunião aberto —
@@ -193,9 +200,17 @@ export default function Timer({
   // Limite do envio ao WhatsApp: até 10 mídias (imagens do texto + arquivos).
   const mediaCount = buildTaskMediaList(note, noteAttachments).length;
 
+  // Motivo do atraso pendente trava o finalizar no cliente (o banco também
+  // recusa, pelo gatilho da 0191).
+  const lateBlocked = lateReasonRequired && !lateReason.trim();
+
   async function handleFinish(send: boolean) {
     setError(null);
     setWarning(null);
+    if (lateBlocked) {
+      setError("Informe o motivo do atraso para finalizar.");
+      return;
+    }
     if (send && mediaCount > 10) {
       setError(
         `São ${mediaCount} anexos; o envio ao WhatsApp aceita até 10. Remova anexos ou finalize sem envio.`
@@ -207,7 +222,14 @@ export default function Timer({
       error: err,
       totalSeconds: total,
       warning: warn,
-    } = await finishTask(taskId, companyId, note, noteAttachments, send);
+    } = await finishTask(
+      taskId,
+      companyId,
+      note,
+      noteAttachments,
+      send,
+      lateReasonRequired ? lateReason.trim() : undefined
+    );
     setBusy(false);
     if (err) {
       setError(err);
@@ -228,6 +250,10 @@ export default function Timer({
   async function handleFinishListing(send: boolean) {
     setError(null);
     setWarning(null);
+    if (lateBlocked) {
+      setError("Informe o motivo do atraso para finalizar.");
+      return;
+    }
     if (send && mediaCount > 10) {
       setError(
         `São ${mediaCount} anexos; o envio ao WhatsApp aceita até 10. Remova anexos ou finalize sem envio.`
@@ -260,7 +286,8 @@ export default function Timer({
       results,
       note,
       noteAttachments,
-      send
+      send,
+      lateReasonRequired ? lateReason.trim() : undefined
     );
     setBusy(false);
     if (err) {
@@ -277,6 +304,27 @@ export default function Timer({
     emitTimerSync({ taskId, action: "finish", totalSeconds: total, source: "page" });
     startTransition(() => router.refresh());
   }
+
+  // Campo "Motivo do atraso" (0190): aparece nas duas finalizações quando a
+  // tarefa está vencida sem justificativa do prazo atual.
+  const lateReasonField = lateReasonRequired ? (
+    <div className="mt-4">
+      <p className="mb-1.5 block text-sm font-medium text-fg">
+        Motivo do atraso <span className="text-red-500">*</span>
+      </p>
+      <p className="mb-2 text-xs text-fg-subtle">
+        O prazo desta tarefa venceu. Explique o motivo do atraso; o consultor
+        acompanha as justificativas.
+      </p>
+      <input
+        type="text"
+        value={lateReason}
+        onChange={(e) => setLateReason(e.target.value)}
+        placeholder="Ex.: aguardando retorno do cliente"
+        className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg shadow-sm placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+      />
+    </div>
+  ) : null;
 
   // --- Tarefa já encerrada -------------------------------------------------
   if (finalized || canceled) {
@@ -517,11 +565,13 @@ export default function Timer({
               sessionRef={noteSessionRef}
             />
 
+            {lateReasonField}
+
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleFinishListing(true)}
-                disabled={busy || !listingValid || noteUploading}
+                disabled={busy || !listingValid || noteUploading || lateBlocked}
                 className="w-full rounded-xl bg-chrysler px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-chrysler/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrysler focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e enviar ao WhatsApp
@@ -529,7 +579,7 @@ export default function Timer({
               <button
                 type="button"
                 onClick={() => handleFinishListing(false)}
-                disabled={busy || !listingValid || noteUploading}
+                disabled={busy || !listingValid || noteUploading || lateBlocked}
                 className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm font-medium text-fg shadow-sm transition hover:border-risd/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e apenas salvar no registro
@@ -575,11 +625,13 @@ export default function Timer({
               sessionRef={noteSessionRef}
             />
 
+            {lateReasonField}
+
             <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleFinish(true)}
-                disabled={busy || noteEmpty || noteUploading}
+                disabled={busy || noteEmpty || noteUploading || lateBlocked}
                 className="w-full rounded-xl bg-chrysler px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-chrysler/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrysler focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e enviar ao WhatsApp
@@ -587,7 +639,7 @@ export default function Timer({
               <button
                 type="button"
                 onClick={() => handleFinish(false)}
-                disabled={busy || noteEmpty || noteUploading}
+                disabled={busy || noteEmpty || noteUploading || lateBlocked}
                 className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm font-medium text-fg shadow-sm transition hover:border-risd/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 Finalizar e apenas salvar no registro

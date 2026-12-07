@@ -16,6 +16,7 @@ import {
 import type { TaskKind, TaskStatus, TemplateType } from "@/lib/types";
 import { buildTaskRichViews, type TaskRichView } from "@/lib/task-content";
 import { loadDueChangeHistory, type DueChangeView } from "@/lib/task-due";
+import { loadTaskJustifications, type TaskJustificationView } from "@/lib/task-late";
 
 // Detalhe COMPLETO de uma tarefa (instância) para o painel unificado
 // (TaskDetailSheet): o que a tarefa é, quem faz, quem criou — e, se feita,
@@ -59,6 +60,8 @@ export type TaskDetail = {
   lateSince: string | null;
   rescheduleCount: number;
   dueChanges: DueChangeView[];
+  // Justificativas de atraso (0190): uma por prazo vencido justificado.
+  justifications: TaskJustificationView[];
   description: string | null;
   instructions: string | null;
   // Descrição e resumo PRONTOS para exibir: HTML sanitizado + anexos com URL
@@ -163,7 +166,7 @@ export async function getTaskDetail(
 
   // Satélites em paralelo. Cada leitura tem a própria RLS (ta_select,
   // lb_select, lr_select) alinhada à visibilidade da tarefa.
-  const [labels, adjustmentsRes, listing, listingResults, runningRes, dueChanges] =
+  const [labels, adjustmentsRes, listing, listingResults, runningRes, dueChanges, justifications] =
     await Promise.all([
       loadCompanyLabels(supabase, task.company_id),
       supabase
@@ -186,6 +189,7 @@ export async function getTaskDetail(
         .order("started_at", { ascending: true })
         .limit(1),
       loadDueChangeHistory(supabase, task.id),
+      loadTaskJustifications(supabase, task.id),
     ]);
 
   // "Reagendada" conta só adiamentos de usuário/legado (mudança de regra fica no
@@ -312,6 +316,7 @@ export async function getTaskDetail(
       lateSince: task.late_since,
       rescheduleCount,
       dueChanges,
+      justifications,
       description: task.description,
       instructions: task.instructions,
       descriptionView,

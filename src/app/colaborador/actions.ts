@@ -104,7 +104,10 @@ export async function finishTask(
   companyId: string,
   note: string,
   attachments: NoteAttachmentMeta[],
-  sendWhatsapp: boolean
+  sendWhatsapp: boolean,
+  // Motivo do atraso (0190): a tela envia quando a tarefa está vencida sem
+  // justificativa do prazo atual; o gatilho da 0191 recusa finalizar sem ela.
+  lateReason?: string
 ): Promise<{ error: string | null; totalSeconds?: number; warning?: string }> {
   if (richTextIsEmpty(note)) {
     return { error: "Escreva um resumo do que foi feito." };
@@ -123,6 +126,7 @@ export async function finishTask(
     p_send: sendWhatsapp,
     p_note_plain: plainForLog,
     p_attachments: metas,
+    p_late_reason: lateReason?.trim() || null,
   });
 
   if (error) {
@@ -168,7 +172,9 @@ export async function finishListingTask(
   results: ListingResultInput[],
   note: string,
   attachments: NoteAttachmentMeta[],
-  sendWhatsapp: boolean
+  sendWhatsapp: boolean,
+  // Motivo do atraso (0190) — ver finishTask.
+  lateReason?: string
 ): Promise<{ error: string | null; totalSeconds?: number; warning?: string }> {
   // Cada combinação precisa de OU link OU justificativa (exatamente um).
   const payload: {
@@ -213,6 +219,7 @@ export async function finishListingTask(
     p_results: payload,
     p_note_plain: plain,
     p_attachments: metas,
+    p_late_reason: lateReason?.trim() || null,
   });
 
   if (error) {

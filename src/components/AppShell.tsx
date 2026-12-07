@@ -11,6 +11,7 @@ import Logo from "./Logo";
 import ActiveTimerIndicator from "./ActiveTimerIndicator";
 import GoogleAutoSync from "./GoogleAutoSync";
 import ActiveAttendanceIndicator from "./attendance/ActiveAttendanceIndicator";
+import LatePendingBanner from "./LatePendingBanner";
 import UnreadValidationsBadge from "./UnreadValidationsBadge";
 import OpenTicketsBadge from "./OpenTicketsBadge";
 import NotificationBell from "./NotificationBell";
@@ -350,7 +351,12 @@ export default function AppShell({
 
       {/* Área de conteúdo */}
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-canvas/85 px-4 py-3 backdrop-blur sm:px-6 lg:px-8">
+        {/* Contêiner sticky: faixa de cobrança de atrasos (0190, só cargo
+            colaborador) + cabeçalho. A faixa não fecha; some quando as
+            pendências zeram. */}
+        <div className="sticky top-0 z-20">
+          {user.role === "colaborador" && <LatePendingBanner />}
+          <header className="flex items-center gap-3 border-b border-line bg-canvas/85 px-4 py-3 backdrop-blur sm:px-6 lg:px-8">
           <button
             onClick={() => setOpen(true)}
             aria-label="Abrir menu"
@@ -389,7 +395,8 @@ export default function AppShell({
 
           <NotificationBell role={user.role} />
           <ThemeToggle />
-        </header>
+          </header>
+        </div>
 
         <main
           className={`mx-auto animate-fade-in px-4 py-6 sm:px-6 lg:px-8 ${

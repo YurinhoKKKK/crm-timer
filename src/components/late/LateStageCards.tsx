@@ -7,10 +7,14 @@ import {
   type LateStage,
 } from "@/lib/task-late";
 
-// Os 4 cards clicáveis das etapas de atraso (mesmo estilo dos cards por
+// Os 5 cards clicáveis das etapas de atraso (mesmo estilo dos cards por
 // status do Dashboard do admin). Serve o painel do colaborador ("Meus
 // atrasos"), o do consultor e a tela do time — muda só o rótulo (escopo),
 // o destino e o card ativo.
+//
+// Alinhamento: o TÍTULO tem altura fixa de duas linhas (line-clamp-2 +
+// min-h) para que os NÚMEROS fiquem na mesma linha de base em todos os
+// cards, com a mesma fonte (font-mono tabular-nums, um único tamanho).
 export default function LateStageCards({
   scope,
   counts,
@@ -27,7 +31,7 @@ export default function LateStageCards({
   compact?: boolean;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       {LATE_STAGE_ORDER.map((stage) => {
         const meta = LATE_STAGE_META[stage];
         const count = counts[stage];
@@ -37,28 +41,29 @@ export default function LateStageCards({
             key={stage}
             href={hrefFor(stage)}
             aria-current={active ? "page" : undefined}
-            className={`group rounded-xl border bg-surface shadow-card transition hover:-translate-y-0.5 hover:border-risd/40 hover:shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+            className={`group flex flex-col rounded-xl border bg-surface shadow-card transition hover:-translate-y-0.5 hover:border-risd/40 hover:shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               compact ? "p-3.5" : "p-5"
             } ${active ? "border-risd/60 ring-1 ring-risd/40" : "border-line"}`}
           >
-            <div className="flex items-center gap-2">
+            {/* Título: sempre DUAS linhas de altura (quebre ou não). */}
+            <div className="flex min-h-[2.5rem] items-start gap-2">
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
                   count > 0 ? meta.dot : "bg-fg-subtle"
                 }`}
               />
-              <p className="text-sm text-fg-muted">
+              <p className="line-clamp-2 text-sm leading-5 text-fg-muted">
                 {scope === "mine" ? meta.mineLabel : meta.teamLabel}
               </p>
             </div>
             <p
-              className={`mt-2 font-mono font-semibold tabular-nums ${
-                compact ? "text-2xl" : "text-3xl"
-              } ${count > 0 ? meta.value : "text-fg"}`}
+              className={`mt-2 font-mono text-3xl font-semibold leading-none tabular-nums ${
+                count > 0 ? meta.value : "text-fg"
+              }`}
             >
               {count}
             </p>
-            <p className="mt-1 text-xs text-fg-subtle transition group-hover:text-risd">
+            <p className="mt-2 text-xs text-fg-subtle transition group-hover:text-risd">
               {meta.hint} →
             </p>
           </Link>

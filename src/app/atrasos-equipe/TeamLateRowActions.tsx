@@ -1,94 +1,152 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { btnSecondary, inputClass } from "@/lib/ui";
-import { cancelLateTask, markJustificationSeen } from "@/app/late-actions";
+import { inputClass, labelClass } from "@/lib/ui";
+import { DateTimeField } from "@/components/DateField";
+import { cancelLateTask, rescheduleLateTask } from "@/app/late-actions";
 
-// Ações de uma linha da lista do time: "Marcar como vista" (RPC), "Alterar
-// prazo" (abre o fluxo atual, com motivo) e "Cancelar tarefa" (com
-// confirmação; o banco limita a admin/consultor da empresa via RLS).
+// Ações de uma linha da lista do time (0192): o consultor resolve uma
+// pendência de DUAS formas, sempre com motivo escrito:
+//   - "Alterar prazo": janela na própria lista (novo prazo + motivo), via
+//     task_reschedule — mesmo caminho que grava task_due_changes;
+//   - "Cancelar tarefa": confirmação com motivo, via task_cancel.
+// Não existe "marcar como vista".
+
+// Valor do DateTimeField (wall-clock local "AAAA-MM-DDTHH:mm") -> ISO UTC.
+function localInputToIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
 export default function TeamLateRowActions({
   taskId,
-  justificationId,
-  seen,
-  editHref,
   taskOpen,
 }: {
   taskId: string;
-  justificationId: string | null;
-  seen: boolean;
-  // Rota de edição do cargo (consultor: editor da instância; admin: editor do
-  // modelo). null = sem rota (ex.: admin sem template).
-  editHref: string | null;
   taskOpen: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [mode, setMode] = useState<"idle" | "reschedule" | "cancel">("idle");
+  const [newDueLocal, setNewDueLocal] = useState("");
+  const [rescheduleReason, setRescheduleReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
-  async function markSeen() {
-    if (!justificationId || busy) return;
+  if (!taskOpen) return null;
+
+  function openMode(next: "reschedule" | "cancel") {
+    setError(null);
+    setMode(next);
+  }
+
+  async function doReschedule() {
+    const iso = localInputToIso(newDueLocal);
+    if (busy || !iso || !rescheduleReason.trim()) return;
     setBusy(true);
     setError(null);
-    const res = await markJustificationSeen(justificationId);
+    const res = await rescheduleLateTask(taskId, iso, rescheduleReason);
     setBusy(false);
     if (res.error) {
       setError(res.error);
       return;
     }
+    setMode("idle");
+    setNewDueLocal("");
+    setRescheduleReason("");
     startTransition(() => router.refresh());
   }
 
-  async function cancelTask() {
+  async function doCancel() {
     if (busy || !cancelReason.trim()) return;
     setBusy(true);
     setError(null);
     const res = await cancelLateTask(taskId, cancelReason);
     setBusy(false);
-    setConfirming(false);
     if (res.error) {
       setError(res.error);
       return;
     }
+    setMode("idle");
+    setCancelReason("");
     startTransition(() => router.refresh());
   }
 
   return (
     <div className="mt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {justificationId && !seen && (
+      {mode === "idle" && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={markSeen}
-            disabled={busy}
-            className="rounded-lg bg-risd px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-chrysler focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => openMode("reschedule")}
+            className="rounded-lg bg-risd px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-chrysler focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
           >
-            {busy ? "Salvando…" : "Marcar como vista"}
-          </button>
-        )}
-        {taskOpen && editHref && (
-          <Link href={editHref} className={btnSecondary}>
             Alterar prazo
-          </Link>
-        )}
-        {taskOpen && !confirming && (
+          </button>
           <button
             type="button"
-            onClick={() => setConfirming(true)}
-            disabled={busy}
+            onClick={() => openMode("cancel")}
             className="rounded-lg border border-red-300/60 bg-surface px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
           >
             Cancelar tarefa
           </button>
-        )}
-      </div>
-      {confirming && (
-        <div className="mt-2 rounded-lg border border-red-300/60 bg-red-50 p-2.5 text-xs dark:border-red-500/30 dark:bg-red-500/10">
+        </div>
+      )}
+
+      {mode === "reschedule" && (
+        <div className="mt-1 rounded-lg border border-risd/40 bg-surface-2/40 p-3">
+          <p className="text-xs font-semibold text-fg">Alterar prazo</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelClass}>
+                Novo prazo <span className="text-red-500">*</span>
+              </label>
+              <DateTimeField
+                value={newDueLocal}
+                onChange={setNewDueLocal}
+                ariaLabel="Novo prazo"
+              />
+            </div>
+            <div>
+              <label className={labelClass}>
+                Motivo da alteração de prazo <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+                placeholder="Por que o prazo mudou?"
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={doReschedule}
+              disabled={busy || !newDueLocal || !rescheduleReason.trim()}
+              className="rounded-lg bg-risd px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-chrysler disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy ? "Salvando…" : "Salvar novo prazo"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("idle")}
+              disabled={busy}
+              className="rounded-lg px-3 py-1.5 text-xs text-fg-muted transition hover:text-fg"
+            >
+              Voltar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === "cancel" && (
+        <div className="mt-1 rounded-lg border border-red-300/60 bg-red-50 p-2.5 text-xs dark:border-red-500/30 dark:bg-red-500/10">
           <p className="text-red-700 dark:text-red-300">
             Cancelar esta tarefa? Ela sai das pendências e fica registrada como
             cancelada no histórico da empresa, com o motivo.
@@ -104,7 +162,7 @@ export default function TeamLateRowActions({
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              onClick={cancelTask}
+              onClick={doCancel}
               disabled={busy || !cancelReason.trim()}
               className="rounded-lg bg-red-600 px-3 py-1 font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
             >
@@ -112,7 +170,7 @@ export default function TeamLateRowActions({
             </button>
             <button
               type="button"
-              onClick={() => setConfirming(false)}
+              onClick={() => setMode("idle")}
               disabled={busy}
               className="rounded-lg px-3 py-1 text-fg-muted transition hover:text-fg"
             >
@@ -121,6 +179,7 @@ export default function TeamLateRowActions({
           </div>
         </div>
       )}
+
       {error && (
         <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{error}</p>
       )}

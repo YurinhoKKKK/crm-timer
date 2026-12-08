@@ -48,24 +48,36 @@ export async function justifyLateTask(
   return { error: null };
 }
 
-// Admin/consultor da empresa marca a justificativa como vista (sem
-// aprovar/recusar — só "vista").
-export async function markJustificationSeen(
-  justificationId: string
+// Reprograma o prazo pela janela da lista do time (0192): RPC task_reschedule
+// (só admin/consultor da empresa; motivo obrigatório) — mesmo caminho que
+// grava task_due_changes (gatilho da 0186) e resolve o episódio de atraso.
+export async function rescheduleLateTask(
+  taskId: string,
+  newDueIso: string,
+  reason: string
 ): Promise<{ error: string | null }> {
+  if (!reason.trim()) {
+    return { error: "Informe o motivo da alteração de prazo." };
+  }
+  if (!newDueIso) {
+    return { error: "Informe o novo prazo." };
+  }
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: "Sessão expirada. Faça login novamente." };
 
-  const { error } = await supabase.rpc("task_justification_mark_seen", {
-    p_justification: justificationId,
+  const { error } = await supabase.rpc("task_reschedule", {
+    p_task: taskId,
+    p_new_due: newDueIso,
+    p_reason: reason.trim(),
   });
   if (error) return { error: error.message };
 
   revalidatePath("/atrasos-equipe");
   revalidatePath("/colaborador/atrasos");
+  revalidatePath("/colaborador");
   return { error: null };
 }
 

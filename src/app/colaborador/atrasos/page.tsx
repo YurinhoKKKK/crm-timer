@@ -38,7 +38,7 @@ export default async function MeusAtrasosPage({
   const error = countsError ?? listRes.error;
   const resched = await loadRescheduleCounts(
     supabase,
-    listRes.items.map((i) => i.id)
+    listRes.items.flatMap((i) => (i.id ? [i.id] : []))
   );
 
   const stageLabel = LATE_STAGE_META[stage].mineLabel;
@@ -80,17 +80,17 @@ export default async function MeusAtrasosPage({
             </div>
           ) : (
             <ul className="space-y-3">
-              {listRes.items.map((item) => (
+              {listRes.items.map((item, idx) => (
                 <li
-                  key={item.id}
+                  key={item.id ?? `removida-${idx}`}
                   className="rounded-xl border border-line bg-surface p-4 shadow-card"
                 >
                   <MyLateRow
                     item={item}
                     stage={stage}
-                    rescheduleCount={resched.get(item.id) ?? 0}
+                    rescheduleCount={item.id ? resched.get(item.id) ?? 0 : 0}
                   />
-                  {stage === "pendentes" && (
+                  {stage === "pendentes" && item.id && (
                     <LateJustifyForm taskId={item.id} />
                   )}
                 </li>
@@ -114,34 +114,41 @@ function MyLateRow({
 }) {
   const meta = STATUS_META[item.status];
   const j = item.justification;
+  const cancel = item.cancellation;
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <TaskDetailLink
-          taskId={item.id}
-          className="font-medium text-fg transition hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-        >
-          {item.title}
-        </TaskDetailLink>
+        {item.id ? (
+          <TaskDetailLink
+            taskId={item.id}
+            className="font-medium text-fg transition hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            {item.title}
+          </TaskDetailLink>
+        ) : (
+          <span className="font-medium text-fg">{item.title}</span>
+        )}
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${meta.badge}`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
           {meta.label}
         </span>
-        <TaskFlags
-          status={item.status}
-          dueAt={item.dueAtISO}
-          finishedAt={item.finishedAtISO}
-          lateSince={item.lateSinceISO}
-          rescheduleCount={rescheduleCount}
-        />
+        {stage !== "canceladas" && (
+          <TaskFlags
+            status={item.status}
+            dueAt={item.dueAtISO}
+            finishedAt={item.finishedAtISO}
+            lateSince={item.lateSinceISO}
+            rescheduleCount={rescheduleCount}
+          />
+        )}
       </div>
       <p className="mt-1 text-sm text-fg-muted">{item.companyName}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-subtle">
         <span>
           Prazo: {formatDue(item.dueAtISO)}
-          {stage !== "reprogramadas" && sinceLabel(item.dueAtISO) && (
+          {stage !== "reprogramadas" && stage !== "canceladas" && sinceLabel(item.dueAtISO) && (
             <span className="font-medium text-red-600 dark:text-red-400">
               {" "}
               · vencido {sinceLabel(item.dueAtISO)}
@@ -152,7 +159,20 @@ function MyLateRow({
           <span>Concluída em {formatDue(item.finishedAtISO)}</span>
         )}
       </div>
-      {j && stage !== "pendentes" && (
+      {stage === "canceladas" && cancel && (
+        <p className="mt-2 text-xs text-fg-muted">
+          {cancel.source === "expiracao_automatica" ? (
+            <span>Expirada automaticamente</span>
+          ) : (
+            <span>
+              Cancelada por {cancel.byName ?? "(sem autor)"}
+              {cancel.reason ? `: ${cancel.reason}` : ""}
+            </span>
+          )}
+          <span className="text-fg-subtle"> · em {formatDue(cancel.cancelledAtISO)}</span>
+        </p>
+      )}
+      {j && stage !== "pendentes" && stage !== "canceladas" && (
         <div className="mt-2 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-xs">
           <p className="text-fg-muted">
             <span className="text-fg-subtle">
@@ -160,17 +180,13 @@ function MyLateRow({
             </span>{" "}
             {j.reason}
           </p>
-          <p className="mt-1">
-            {j.seenAtISO ? (
-              <span className="text-emerald-700 dark:text-emerald-300">
-                Vista por {j.seenByName ?? "consultor"}
-              </span>
-            ) : (
+          {stage === "aguardando" && (
+            <p className="mt-1">
               <span className="text-amber-700 dark:text-amber-300">
-                Aguardando o consultor ver
+                Aguardando ação do consultor (reprogramar ou cancelar)
               </span>
-            )}
-          </p>
+            </p>
+          )}
         </div>
       )}
     </div>

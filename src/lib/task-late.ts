@@ -3,25 +3,33 @@ import { resolvePeople } from "@/lib/creator";
 import { avatarUrl } from "@/lib/avatar";
 import type { TaskStatus } from "@/lib/types";
 
-// Justificativas de atraso (migration 0190) — INTERNO, nunca no portal do
+// Justificativas de atraso (0190/0192) — INTERNO, nunca no portal do
 // cliente. A justificativa é POR PRAZO VENCIDO (task_id + missed_due_at), não
 // por tarefa; tarefas padrão diárias nunca pedem justificativa (mas seguem
-// contando como atraso). As 4 etapas dos contadores:
+// contando como atraso). As 5 etapas dos contadores:
 //   pendentes     — aberta + vencida + sem justificativa do prazo atual
-//   aguardando    — justificada, ainda não vista pelo consultor
+//   aguardando    — aberta + prazo atual vencido + justificado (sai quando o
+//                   consultor reprograma/cancela ou o colaborador conclui)
 //   reprogramadas — atrasou (late_since), prazo novo ainda não venceu
 //   concluidas    — finalizadas com atraso no mês corrente
+//   canceladas    — canceladas no mês (pelo consultor ou expiração automática)
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
 export type LateScope = "mine" | "team";
-export type LateStage = "pendentes" | "aguardando" | "reprogramadas" | "concluidas";
+export type LateStage =
+  | "pendentes"
+  | "aguardando"
+  | "reprogramadas"
+  | "concluidas"
+  | "canceladas";
 
 export const LATE_STAGE_ORDER: LateStage[] = [
   "pendentes",
   "aguardando",
   "reprogramadas",
   "concluidas",
+  "canceladas",
 ];
 
 export const LATE_STAGE_META: Record<
@@ -37,8 +45,8 @@ export const LATE_STAGE_META: Record<
   },
   aguardando: {
     mineLabel: "Aguardando o consultor",
-    teamLabel: "Justificativas novas",
-    hint: "Justificada, ainda não vista",
+    teamLabel: "Aguardando ação",
+    hint: "Justificada, aguardando ação",
     dot: "bg-amber-500",
     value: "text-amber-600 dark:text-amber-400",
   },
@@ -56,6 +64,13 @@ export const LATE_STAGE_META: Record<
     dot: "bg-emerald-500",
     value: "text-emerald-600 dark:text-emerald-400",
   },
+  canceladas: {
+    mineLabel: "Canceladas no mês",
+    teamLabel: "Canceladas no mês",
+    hint: "Pelo consultor ou expiradas",
+    dot: "bg-zinc-400",
+    value: "text-fg-muted",
+  },
 };
 
 export function normalizeLateStage(value: string | undefined): LateStage {
@@ -71,6 +86,7 @@ type CountsRow = {
   aguardando: number;
   reprogramadas: number;
   concluidas: number;
+  canceladas: number;
 };
 
 export async function loadLateCounts(
@@ -91,6 +107,7 @@ export async function loadLateCounts(
       aguardando: Number(row?.aguardando ?? 0),
       reprogramadas: Number(row?.reprogramadas ?? 0),
       concluidas: Number(row?.concluidas ?? 0),
+      canceladas: Number(row?.canceladas ?? 0),
     },
   };
 }
@@ -107,8 +124,18 @@ export type LateJustificationInfo = {
   seenAtISO: string | null;
 };
 
+// Cancelamento (0192): origem exibida na lista ("Cancelada por X: motivo" ou
+// "Expirada automaticamente").
+export type LateCancellationInfo = {
+  cancelledAtISO: string;
+  byName: string | null;
+  reason: string | null;
+  source: "consultor" | "expiracao_automatica";
+};
+
 export type LateListItem = {
-  id: string;
+  // Nulo quando a tarefa já foi excluída (linha histórica de cancelamento).
+  id: string | null;
   title: string;
   status: TaskStatus;
   dueAtISO: string | null;
@@ -121,10 +148,11 @@ export type LateListItem = {
   collaboratorAvatarUrl: string | null;
   templateId: string | null;
   justification: LateJustificationInfo | null;
+  cancellation: LateCancellationInfo | null;
 };
 
 type ListRow = {
-  id: string;
+  id: string | null;
   title: string;
   status: TaskStatus;
   due_at: string | null;
@@ -144,6 +172,10 @@ type ListRow = {
   j_at: string | null;
   j_seen_by: string | null;
   j_seen_at: string | null;
+  c_cancelled_at: string | null;
+  c_by: string | null;
+  c_reason: string | null;
+  c_source: "consultor" | "expiracao_automatica" | null;
 };
 
 // Teto de escala (Passo 18): busca CAP+1 para saber se há mais.
@@ -168,10 +200,10 @@ export async function loadLateList(
   const truncated = allRows.length > LATE_LIST_CAP;
   const rows = truncated ? allRows.slice(0, LATE_LIST_CAP) : allRows;
 
-  // Quem justificou / quem viu: nomes resolvidos em LOTE (display_profiles).
+  // Quem justificou / viu / cancelou: nomes resolvidos em LOTE.
   const people = await resolvePeople(
     supabase,
-    rows.flatMap((r) => [r.j_by, r.j_seen_by])
+    rows.flatMap((r) => [r.j_by, r.j_seen_by, r.c_by])
   );
 
   const items: LateListItem[] = rows.map((r) => ({
@@ -203,6 +235,15 @@ export async function loadLateList(
               ? people.get(r.j_seen_by)?.name ?? "(usuário removido)"
               : null,
             seenAtISO: r.j_seen_at,
+          }
+        : null,
+    cancellation:
+      r.c_cancelled_at && r.c_source
+        ? {
+            cancelledAtISO: r.c_cancelled_at,
+            byName: r.c_by ? people.get(r.c_by)?.name ?? "(usuário removido)" : null,
+            reason: r.c_reason,
+            source: r.c_source,
           }
         : null,
   }));

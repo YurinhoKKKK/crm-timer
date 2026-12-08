@@ -133,12 +133,18 @@ export default async function ColaboradorPage() {
         />
       </section>
       <LatePendingModal
-        items={latePendingRes.items.map((i) => ({
-          id: i.id,
-          title: i.title,
-          companyName: i.companyName,
-          dueAtISO: i.dueAtISO,
-        }))}
+        items={latePendingRes.items.flatMap((i) =>
+          i.id
+            ? [
+                {
+                  id: i.id,
+                  title: i.title,
+                  companyName: i.companyName,
+                  dueAtISO: i.dueAtISO,
+                },
+              ]
+            : []
+        )}
       />
       {error ? (
         <div className="rounded-xl border border-red-300/60 bg-red-50 p-6 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">

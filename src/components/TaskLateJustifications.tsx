@@ -50,17 +50,14 @@ export default function TaskLateJustifications({
               <Person name={j.byName} avatarUrl={j.byAvatarUrl} size={16} />
               <span>em {fmt(j.atISO)}</span>
             </div>
-            <p className="mt-1 text-xs">
-              {j.seenAtISO ? (
-                <span className="text-emerald-700 dark:text-emerald-300">
-                  Vista por {j.seenByName ?? "consultor"} em {fmt(j.seenAtISO)}
-                </span>
-              ) : (
-                <span className="text-amber-700 dark:text-amber-300">
-                  Ainda não vista
-                </span>
-              )}
-            </p>
+            {/* "Marcar como vista" saiu (0192): o consultor resolve
+                reprogramando ou cancelando. O "Vista por" fica só como dado
+                histórico das justificativas antigas. */}
+            {j.seenAtISO && (
+              <p className="mt-1 text-xs text-fg-subtle">
+                Vista por {j.seenByName ?? "consultor"} em {fmt(j.seenAtISO)}
+              </p>
+            )}
           </li>
         ))}
       </ul>

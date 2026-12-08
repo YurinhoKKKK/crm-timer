@@ -42,12 +42,9 @@ export default async function AtrasosEquipePage({
       loadLateList(supabase, "team", stage, filters),
       // RLS escopa: admin vê todas; consultor só as empresas dele.
       supabase.from("companies").select("id, name, trade_name").order("name"),
-      // Responsáveis possíveis (admins também executam tarefas — Passo 14).
-      supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .in("role", ["colaborador", "admin", "consultor"])
-        .order("full_name"),
+      // Responsáveis no ALCANCE de quem pede (0192): admin = usuários
+      // internos; consultor = só quem tem tarefa nas empresas dele.
+      supabase.rpc("late_filter_options"),
     ]);
   const error = countsError ?? listRes.error;
 
@@ -60,7 +57,7 @@ export default async function AtrasosEquipePage({
     hint: tradeHint(c.name, c.trade_name) ?? undefined,
   }));
   const collaboratorOptions: ComboOption[] = (
-    (peopleRes.data as { id: string; full_name: string | null; email: string }[]) ?? []
+    (peopleRes.data as { id: string; full_name: string | null; email: string }[] | null) ?? []
   ).map((p) => ({ value: p.id, label: p.full_name?.trim() || p.email }));
 
   // Preserva os filtros ao trocar de etapa.
@@ -121,7 +118,7 @@ export default async function AtrasosEquipePage({
                   key={item.id}
                   className="rounded-xl border border-line bg-surface p-4 shadow-card"
                 >
-                  <TeamLateRow item={item} stage={stage} role={profile.role} />
+                  <TeamLateRow item={item} stage={stage} />
                 </li>
               ))}
             </ul>
@@ -135,45 +132,44 @@ export default async function AtrasosEquipePage({
 function TeamLateRow({
   item,
   stage,
-  role,
 }: {
   item: LateListItem;
   stage: LateStage;
-  role: string;
 }) {
   const meta = STATUS_META[item.status];
   const j = item.justification;
-  const open = item.status === "a_fazer" || item.status === "iniciada";
-  // "Alterar prazo" usa o fluxo atual de cada cargo (com motivo, 0186):
-  // consultor edita a instância; admin edita pelo modelo.
-  const editHref =
-    role === "consultor"
-      ? `/consultor/${item.companyId}/${item.id}`
-      : item.templateId
-        ? `/admin/tarefas/${item.templateId}`
-        : null;
+  const cancel = item.cancellation;
+  const open =
+    !!item.id && (item.status === "a_fazer" || item.status === "iniciada");
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <TaskDetailLink
-          taskId={item.id}
-          className="font-medium text-fg transition hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-        >
-          {item.title}
-        </TaskDetailLink>
+        {item.id ? (
+          <TaskDetailLink
+            taskId={item.id}
+            className="font-medium text-fg transition hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            {item.title}
+          </TaskDetailLink>
+        ) : (
+          // Tarefa já excluída: a linha histórica fica, sem link.
+          <span className="font-medium text-fg">{item.title}</span>
+        )}
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${meta.badge}`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
           {meta.label}
         </span>
-        <TaskFlags
-          status={item.status}
-          dueAt={item.dueAtISO}
-          finishedAt={item.finishedAtISO}
-          lateSince={item.lateSinceISO}
-        />
+        {stage !== "canceladas" && (
+          <TaskFlags
+            status={item.status}
+            dueAt={item.dueAtISO}
+            finishedAt={item.finishedAtISO}
+            lateSince={item.lateSinceISO}
+          />
+        )}
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-fg-muted">
         <span>{item.companyName}</span>
@@ -187,7 +183,7 @@ function TeamLateRow({
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-subtle">
         <span>
           Prazo: {formatDue(item.dueAtISO)}
-          {stage !== "reprogramadas" && sinceLabel(item.dueAtISO) && (
+          {stage !== "reprogramadas" && stage !== "canceladas" && sinceLabel(item.dueAtISO) && (
             <span className="font-medium text-red-600 dark:text-red-400">
               {" "}
               · vencido {sinceLabel(item.dueAtISO)}
@@ -199,7 +195,22 @@ function TeamLateRow({
         )}
       </div>
 
-      {j ? (
+      {/* Origem do cancelamento: "Cancelada por X: motivo" ou expiração. */}
+      {stage === "canceladas" && cancel && (
+        <p className="mt-2 text-xs text-fg-muted">
+          {cancel.source === "expiracao_automatica" ? (
+            <span>Expirada automaticamente</span>
+          ) : (
+            <span>
+              Cancelada por {cancel.byName ?? "(sem autor)"}
+              {cancel.reason ? `: ${cancel.reason}` : ""}
+            </span>
+          )}
+          <span className="text-fg-subtle"> · em {formatDue(cancel.cancelledAtISO)}</span>
+        </p>
+      )}
+
+      {stage !== "canceladas" && j ? (
         <div className="mt-2 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-xs">
           <p className="text-fg-muted">
             <span className="text-fg-subtle">
@@ -215,15 +226,6 @@ function TeamLateRow({
                 Ao finalizar
               </span>
             )}
-            {j.seenAtISO ? (
-              <span className="text-emerald-700 dark:text-emerald-300">
-                Vista por {j.seenByName ?? "consultor"}
-              </span>
-            ) : (
-              <span className="text-amber-700 dark:text-amber-300">
-                Ainda não vista
-              </span>
-            )}
           </p>
         </div>
       ) : stage === "pendentes" ? (
@@ -232,13 +234,7 @@ function TeamLateRow({
         </p>
       ) : null}
 
-      <TeamLateRowActions
-        taskId={item.id}
-        justificationId={j?.id ?? null}
-        seen={!!j?.seenAtISO}
-        editHref={editHref}
-        taskOpen={open}
-      />
+      {item.id && <TeamLateRowActions taskId={item.id} taskOpen={open} />}
     </div>
   );
 }

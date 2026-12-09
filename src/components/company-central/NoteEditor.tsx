@@ -294,6 +294,10 @@ export default function NoteEditor({
   // Enquanto preenchido, uploads ficam BLOQUEADOS e o motivo aparece como aviso
   // (ex.: "Escolha a empresa antes de anexar"). Texto digitado segue livre.
   uploadsDisabledReason = null,
+  // Aviso mostrado quando o pathPrefix muda no meio do preenchimento (os
+  // uploads da edição são descartados). Reusos fora da tarefa de empresa
+  // (ex.: espaço pessoal, cujo prefixo é o dono) passam o texto adequado.
+  pathChangeNotice = "A empresa mudou: os arquivos anexados foram descartados. Anexe novamente.",
   onSave,
   onCancel,
 }: {
@@ -318,6 +322,7 @@ export default function NoteEditor({
   onUploadingChange?: (uploading: boolean) => void;
   uploadSessionRef?: MutableRefObject<EditorUploadSession | null>;
   uploadsDisabledReason?: string | null;
+  pathChangeNotice?: string;
   onSave?: (
     html: string,
     visibleToClient: boolean,
@@ -671,9 +676,7 @@ export default function NoteEditor({
       setAttachments((list) => list.filter((a) => !freshFiles.has(a.path)));
     }
     discardFreshUploads();
-    setImgError(
-      "A empresa mudou: os arquivos anexados foram descartados. Anexe novamente."
-    );
+    setImgError(pathChangeNotice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storage.pathPrefix, editor]);
 

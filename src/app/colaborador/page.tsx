@@ -13,6 +13,12 @@ import { perfRoute } from "@/lib/perf";
 import LateStageCards from "@/components/late/LateStageCards";
 import LatePendingModal from "@/components/LatePendingModal";
 import { loadLateCounts, loadLateList } from "@/lib/task-late";
+import WorkTabs, { type WorkTab } from "@/components/colaborador/WorkTabs";
+import PersonalBoard, {
+  type CompanyOption,
+  type PersonOption,
+} from "@/components/personal/PersonalBoard";
+import { loadPersonalSpace } from "@/lib/personal";
 
 type CompanyCountRow = {
   company_id: string;
@@ -25,12 +31,31 @@ type CompanyCountRow = {
   due_soon: number;
 };
 
-export default async function ColaboradorPage() {
+export default async function ColaboradorPage({
+  searchParams,
+}: {
+  searchParams?: { aba?: string; pessoa?: string; item?: string };
+}) {
   const { supabase, profile } = await guardRole([
     "colaborador",
     "admin",
     "consultor",
   ]);
+
+  // Aba Pessoal (0194): admin pode ver o espaço de qualquer pessoa (?pessoa=);
+  // os demais sempre veem o próprio. ?aba=/?item= vêm do sino e de links.
+  const personalOwnerId =
+    profile.role === "admin" && searchParams?.pessoa
+      ? searchParams.pessoa
+      : profile.id;
+  const openItemId = searchParams?.item ?? null;
+  const urlHasSignal = Boolean(
+    searchParams?.aba || searchParams?.pessoa || searchParams?.item
+  );
+  const initialTab: WorkTab =
+    searchParams?.aba === "pessoal" || searchParams?.pessoa || searchParams?.item
+      ? "pessoal"
+      : "empresas";
 
   const perf = perfRoute("/colaborador (Meu Trabalho)");
   // Mudança de âncora (0090): o painel lista as empresas em que a pessoa é
@@ -102,13 +127,39 @@ export default async function ColaboradorPage() {
   // Mapa lateral id→nome fantasia (mesma RLS do usuário); a RPC
   // collaborator_portfolio não devolve trade_name, então o grid recebe o fantasia
   // por aqui (campo tradeName dos itens → busca/exibição em cinza no grid).
-  const { data: tradeRows } = await supabase.from("companies").select("id, trade_name");
+  const { data: tradeRows } = await supabase
+    .from("companies")
+    .select("id, name, trade_name");
   const tradeByCompany: Record<string, string | null> = Object.fromEntries(
-    ((tradeRows as { id: string; trade_name: string | null }[] | null) ?? []).map((r) => [
-      r.id,
-      r.trade_name,
-    ])
+    (
+      (tradeRows as { id: string; name: string; trade_name: string | null }[] | null) ??
+      []
+    ).map((r) => [r.id, r.trade_name])
   );
+
+  // Aba Pessoal (0194): o espaço do dono escolhido + pessoas internas (RPC da
+  // 0195) para o "criar para um colega" e o seletor do admin. A lista de
+  // empresas de referência reusa a consulta acima (mesma RLS do usuário).
+  const [personalSpace, peopleRes] = await Promise.all([
+    loadPersonalSpace(supabase, profile.id, personalOwnerId),
+    supabase.rpc("personal_people_options"),
+  ]);
+  const personalPeople: PersonOption[] = (
+    (peopleRes.data as
+      | { id: string; full_name: string | null; email: string | null }[]
+      | null) ?? []
+  ).map((p) => ({
+    id: p.id,
+    name: (p.full_name ?? "").trim() || p.email || "(sem nome)",
+  }));
+  const personalOwnerName =
+    personalPeople.find((p) => p.id === personalOwnerId)?.name ??
+    profile.full_name;
+  const companyOptions: CompanyOption[] = (
+    (tradeRows as { id: string; name: string }[] | null) ?? []
+  )
+    .map((r) => ({ id: r.id, name: r.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
   return (
     <AppShell
@@ -117,9 +168,17 @@ export default async function ColaboradorPage() {
         role: profile.role as "admin" | "consultor" | "colaborador",
         avatarUrl: profile.avatarUrl,
       }}
-      title="Minhas empresas"
+      title="Meu trabalho"
       subtitle={`Bem-vindo, ${profile.full_name}`}
     >
+      {/* Abas (0194): "Empresas" é a tela de sempre, intacta; "Pessoal" é o
+          espaço de tarefas livres, lembretes e checklists. Os dois conteúdos
+          são renderizados aqui e a casca cliente alterna a visibilidade. */}
+      <WorkTabs
+        initialTab={initialTab}
+        urlHasSignal={urlHasSignal}
+        empresas={
+          <>
       {/* Meus atrasos (0190): as 4 etapas, clicáveis (estilo dos cards do
           Dashboard). A janela de cobrança abre quando há pendência; "Depois"
           adia e ela volta na próxima entrada no painel. */}
@@ -191,6 +250,29 @@ export default async function ColaboradorPage() {
           )}
         />
       )}
+          </>
+        }
+        pessoal={
+          personalSpace.error ? (
+            <div className="rounded-xl border border-red-300/60 bg-red-50 p-6 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+              Erro ao carregar o espaço pessoal: {personalSpace.error}
+            </div>
+          ) : (
+            <PersonalBoard
+              viewerId={profile.id}
+              viewerIsAdmin={profile.role === "admin"}
+              ownerId={personalOwnerId}
+              ownerName={personalOwnerName}
+              people={personalPeople}
+              companies={companyOptions}
+              open={personalSpace.open}
+              done={personalSpace.done}
+              doneHasMore={personalSpace.doneHasMore}
+              openItemId={openItemId}
+            />
+          )
+        }
+      />
     </AppShell>
   );
 }

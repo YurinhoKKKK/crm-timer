@@ -124,6 +124,13 @@ const ic = {
       <path d="M12 9v4l2 2M9 2h6M12 5V2" />
     </>
   ),
+  personal: (
+    <>
+      <path d="M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2" />
+      <rect x="9" y="3" width="6" height="4" rx="1" />
+      <path d="M9 13l2 2 4-4" />
+    </>
+  ),
 };
 
 function Icon({ children }: { children: ReactNode }) {
@@ -160,6 +167,7 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/admin/validacoes", label: "Validações", icon: <Icon>{ic.badgeCheck}</Icon>, validations: true },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
     { href: "/colaborador", label: "Meu Trabalho", icon: <Icon>{ic.clock}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
   ],
   consultor: [
     { href: "/consultor", label: "Painel", icon: <Icon>{ic.briefcase}</Icon> },
@@ -169,10 +177,12 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/consultor/validacoes", label: "Validações", icon: <Icon>{ic.badgeCheck}</Icon>, validations: true },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
     { href: "/colaborador", label: "Meu Trabalho", icon: <Icon>{ic.clock}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
   ],
   colaborador: [
     { href: "/colaborador", label: "Minhas empresas", icon: <Icon>{ic.building}</Icon> },
     { href: "/colaborador/tarefas", label: "Minhas tarefas", icon: <Icon>{ic.tasks}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
     { href: "/colaborador/listagens", label: "Minhas Listagens", icon: <Icon>{ic.bag}</Icon> },
     { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
     { href: "/colaborador/validacoes", label: "Validações", icon: <Icon>{ic.badgeCheck}</Icon>, validations: true },
@@ -182,6 +192,7 @@ const NAV: Record<Role, NavItem[]> = {
   // Suporte (+ sino e perfil, fora do NAV). Nada mais.
   gestor_trafego: [
     { href: "/trafego", label: "Painel", icon: <Icon>{ic.trafego}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
     { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
   ],
@@ -189,6 +200,7 @@ const NAV: Record<Role, NavItem[]> = {
   // e Suporte (+ sino e perfil, fora do NAV). Nada mais.
   desenvolvedor: [
     { href: "/desenvolvimento", label: "Painel", icon: <Icon>{ic.code}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
     { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
   ],
@@ -197,6 +209,7 @@ const NAV: Record<Role, NavItem[]> = {
   cs: [
     { href: "/admin/sucesso-do-cliente", label: "Sucesso do Cliente", icon: <Icon>{ic.heart}</Icon> },
     { href: "/admin/empresas", label: "Empresas", icon: <Icon>{ic.building}</Icon> },
+    { href: "/pessoal", label: "Pessoal", icon: <Icon>{ic.personal}</Icon> },
     { href: "/agenda", label: "Agenda", icon: <Icon>{ic.calendar}</Icon> },
     { href: "/suporte", label: "Suporte", icon: <Icon>{ic.headset}</Icon>, openTickets: true },
   ],

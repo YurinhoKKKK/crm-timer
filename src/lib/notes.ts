@@ -46,7 +46,7 @@ async function loadSanitizer(): Promise<Sanitizer> {
   // Registrado UMA vez, aqui dentro, porque esta função só roda uma vez por
   // processo (o resultado fica memoizado em `sanitizerPromise`).
   //
-  // IMAGEM DE BUCKET PRIVADO (task-files, cs-note-files): o HTML gravado guarda
+  // IMAGEM DE BUCKET PRIVADO (task-files, cs-note-files, personal-files): o HTML gravado guarda
   // SÓ a referência ao arquivo (data-storage-path="bucket/caminho"), nunca uma
   // URL assinada — um token no HTML seria um link portador de longa duração,
   // anulando o bucket privado. O hook converte qualquer src assinada desses
@@ -62,7 +62,7 @@ async function loadSanitizer(): Promise<Sanitizer> {
     if (node.tagName === "IMG") {
       const src = node.getAttribute("src") ?? "";
       const m = src.match(
-        /\/storage\/v1\/object\/sign\/(task-files|cs-note-files)\/([^?]+)/
+        /\/storage\/v1\/object\/sign\/(task-files|cs-note-files|personal-files)\/([^?]+)/
       );
       if (m) {
         let path = m[2];

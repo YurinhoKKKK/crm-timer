@@ -23,7 +23,14 @@ export type NotificationType =
   // Evento de reunião do CRM apagado na agenda Google do dono (0179): futura sem
   // timer foi removida do CRM; futura com timer foi mantida por ter horas. Leva à
   // Agenda. (O caso de conta divergente usa 'agenda_conta_diferente'.)
-  | "agenda_evento_apagado";
+  | "agenda_evento_apagado"
+  // Espaço pessoal (0194/0196): alguém criou uma tarefa/lembrete para a pessoa,
+  // o aviso da rotina de lembretes, e o aviso ao dono quando outra pessoa
+  // (criador ou admin) muda o prazo/lembrete ou cancela. Todas levam a /pessoal
+  // com o item aberto.
+  | "pessoal_atribuida"
+  | "pessoal_lembrete"
+  | "pessoal_alterada";
 
 // 'desenvolvedor' já é um destino VÁLIDO de roteamento (etapa 4 do
 // Desenvolvimento). O cargo em si — acesso, policies, telas — é construído na
@@ -90,6 +97,13 @@ export function notificationHref(
     case "digisac_sync_stalled":
       // Alertas da sincronização Digisac (admins) → tela de calibração.
       return "/admin/atendimento-calibracao";
+    case "pessoal_atribuida":
+    case "pessoal_lembrete":
+    case "pessoal_alterada":
+      // Espaço pessoal (0196): tem rota própria /pessoal, liberada a todos os
+      // cargos internos. Como só usuários internos recebem estes avisos, o sino
+      // sempre leva para lá, com o item aberto.
+      return n.sourceId ? `/pessoal?item=${n.sourceId}` : "/pessoal";
     default: {
       // mencionado / resposta_recebida / listagem — PONTO ÚNICO de decisão do
       // destino. As Atualizações do Tráfego são company_notes normais (source_type

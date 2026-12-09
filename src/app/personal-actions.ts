@@ -1,0 +1,273 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase-server";
+import { sanitizeNoteHtml, type NoteAttachmentMeta } from "@/lib/notes";
+import { looksLikeRichHtml, richTextIsEmpty } from "@/lib/html-text";
+import { hydrateTaskHtmlForEdit, type TaskRichView } from "@/lib/task-content";
+import { parseTaskAttachmentMeta } from "@/lib/task-files";
+import {
+  buildPersonalRichView,
+  loadPersonalDonePage,
+  sanitizePersonalAttachmentInput,
+  type PersonalItemView,
+  type PersonalTaskView,
+} from "@/lib/personal";
+
+// Server actions do espaço pessoal (0194). Toda escrita passa pelas RPCs
+// (personal_task_* / personal_item_*) — as regras de permissão (dono conclui e
+// edita; criador edita e cancela; admin tudo) vivem no banco.
+
+export type PersonalInput = {
+  kind: "tarefa" | "lembrete";
+  ownerId: string;
+  title: string;
+  description: string;
+  attachments: NoteAttachmentMeta[];
+  companyId: string | null;
+  priority: "baixa" | "media" | "alta";
+  dueAtISO: string | null;
+  remindAtISO: string | null;
+  items?: string[];
+};
+
+// Descrição vinda do editor → o que vai ao banco: HTML sanitizado (novo),
+// texto puro (digitado sem formatação) ou null (vazio).
+async function prepareDescription(raw: string): Promise<string | null> {
+  if (richTextIsEmpty(raw)) return null;
+  return looksLikeRichHtml(raw) ? await sanitizeNoteHtml(raw) : raw.trim();
+}
+
+export async function createPersonal(
+  input: PersonalInput
+): Promise<{ error: string | null; id?: string }> {
+  const supabase = await createClient();
+  const description = await prepareDescription(input.description);
+  const metas = sanitizePersonalAttachmentInput(input.attachments, input.ownerId);
+  const { data, error } = await supabase.rpc("personal_task_create", {
+    p_kind: input.kind,
+    p_owner: input.ownerId,
+    p_title: input.title,
+    p_description: description,
+    p_attachments: metas,
+    p_company: input.companyId,
+    p_priority: input.priority,
+    p_due: input.dueAtISO,
+    p_remind: input.remindAtISO,
+    p_items: input.items && input.items.length > 0 ? input.items : null,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null, id: data as string };
+}
+
+export async function updatePersonal(
+  taskId: string,
+  input: Omit<PersonalInput, "kind" | "items">
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const description = await prepareDescription(input.description);
+  const metas = sanitizePersonalAttachmentInput(input.attachments, input.ownerId);
+  const { error } = await supabase.rpc("personal_task_update", {
+    p_task: taskId,
+    p_title: input.title,
+    p_description: description,
+    p_attachments: metas,
+    p_company: input.companyId,
+    p_priority: input.priority,
+    p_due: input.dueAtISO,
+    p_remind: input.remindAtISO,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export async function concludePersonal(
+  taskId: string
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_task_conclude", {
+    p_task: taskId,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export async function cancelPersonal(
+  taskId: string,
+  reason: string
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_task_cancel", {
+    p_task: taskId,
+    p_reason: reason || null,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+// Reabrir (0196): volta concluída/cancelada para aberta. A permissão (dono
+// reabre o que concluiu; criador o que cancelou; admin tudo) vive na RPC.
+export async function reopenPersonal(
+  taskId: string
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_task_reopen", { p_task: taskId });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+// "Ver mais" da seção Concluídas (0196): próxima página de fechadas do espaço
+// de ownerId. offset = quantas já carregadas. A RLS limita o que volta.
+export async function loadMorePersonalDone(
+  ownerId: string,
+  offset: number
+): Promise<{ tasks: PersonalTaskView[]; hasMore: boolean; error: string | null }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { tasks: [], hasMore: false, error: "Sessão expirada." };
+  return loadPersonalDonePage(supabase, user.id, ownerId, offset);
+}
+
+export async function addPersonalItem(
+  taskId: string,
+  content: string
+): Promise<{ error: string | null; id?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("personal_item_add", {
+    p_task: taskId,
+    p_content: content,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null, id: data as string };
+}
+
+export async function updatePersonalItem(
+  itemId: string,
+  content: string
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_item_update", {
+    p_item: itemId,
+    p_content: content,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export async function togglePersonalItem(
+  itemId: string,
+  done: boolean
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_item_toggle", {
+    p_item: itemId,
+    p_done: done,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export async function reorderPersonalItems(
+  taskId: string,
+  itemIds: string[]
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_item_reorder", {
+    p_task: taskId,
+    p_items: itemIds,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export async function deletePersonalItem(
+  itemId: string
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_item_delete", {
+    p_item: itemId,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export type PersonalDetail = {
+  view: TaskRichView;
+  // HTML pronto para EDITAR (imagens re-assinadas); null quando é texto puro.
+  editHtml: string | null;
+  attachmentsMeta: NoteAttachmentMeta[];
+  items: PersonalItemView[];
+};
+
+// Detalhe de um item (descrição rica + anexos assinados + checklist fresca).
+// A RLS de personal_tasks garante que só dono, criador e admin alcançam.
+export async function getPersonalDetail(
+  taskId: string
+): Promise<{ error: string | null; detail?: PersonalDetail }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("personal_tasks")
+    .select("id, description, description_attachments")
+    .eq("id", taskId)
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: "Item não encontrado." };
+
+  const row = data as {
+    description: string | null;
+    description_attachments: unknown;
+  };
+  const [view, editHtml, itemsRes] = await Promise.all([
+    buildPersonalRichView(supabase, row.description, row.description_attachments),
+    hydrateTaskHtmlForEdit(supabase, row.description),
+    supabase
+      .from("personal_task_items")
+      .select("id, position, content, done_at")
+      .eq("task_id", taskId)
+      .order("position", { ascending: true }),
+  ]);
+  const items: PersonalItemView[] = (
+    (itemsRes.data as
+      | { id: string; position: number; content: string; done_at: string | null }[]
+      | null) ?? []
+  ).map((i) => ({
+    id: i.id,
+    position: i.position,
+    content: i.content,
+    done: i.done_at !== null,
+  }));
+  // Metadados como estão no banco (já validados na gravação) — servem de
+  // initialAttachments quando a pessoa edita a descrição.
+  const metas = parseTaskAttachmentMeta(row.description_attachments);
+  return {
+    error: null,
+    detail: {
+      view,
+      editHtml: looksLikeRichHtml(editHtml) ? editHtml : null,
+      attachmentsMeta: metas,
+      items,
+    },
+  };
+}

@@ -42,6 +42,13 @@ const config: Config = {
           from: { opacity: "0", transform: "translateY(4px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        // Barra de vida dos toasts: encolhe no tempo do aviso. O fechamento
+        // é dirigido pelo onAnimationEnd DESTA animação (pausar a animação
+        // no hover pausa também o fechamento) — não aplicar animate-none.
+        "toast-life": {
+          from: { transform: "scaleX(1)" },
+          to: { transform: "scaleX(0)" },
+        },
       },
       animation: {
         // fill "backwards" (não "both"/"forwards"): depois que a animação
@@ -50,6 +57,8 @@ const config: Config = {
         // context + containing block permanente — era por isso que o <main>
         // prendia position:fixed e todo painel precisava de portal no body.
         "fade-in": "fade-in 0.25s ease-out backwards",
+        // duração real vem por style={{ animationDuration }} em cada toast.
+        "toast-life": "toast-life 6s linear forwards",
       },
       // ESCALA DE CAMADAS do sistema (z-index). Use SEMPRE estes tokens em
       // vez de números soltos, para não virar guerra de z-index:

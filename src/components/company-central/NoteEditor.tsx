@@ -287,6 +287,11 @@ export default function NoteEditor({
   // onChange/onAttachmentsChange e controla a sessão de uploads por
   // uploadSessionRef. onSave/onCancel são ignorados.
   embedded = false,
+  // Foco automático: o cursor nasce DENTRO do editor (no fim do conteúdo)
+  // assim que ele monta. Usado quando a edição abre por um clique explícito
+  // (ex.: "Adicionar descrição" do espaço pessoal); padrão desligado para
+  // não roubar o foco nas telas que montam o editor junto com o resto.
+  autoFocus = false,
   onChange,
   onAttachmentsChange,
   onUploadingChange,
@@ -317,6 +322,7 @@ export default function NoteEditor({
   mentionContext?: MentionContext;
   toolbarOffset?: string;
   embedded?: boolean;
+  autoFocus?: boolean;
   onChange?: (html: string, isEmpty: boolean) => void;
   onAttachmentsChange?: (attachments: NoteAttachmentMeta[]) => void;
   onUploadingChange?: (uploading: boolean) => void;
@@ -544,6 +550,7 @@ export default function NoteEditor({
     // toolbar refletindo a formatação sob o cursor.
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
+    autofocus: autoFocus ? "end" : false,
     // Modo embutido: o pai acompanha o conteúdo a cada mudança.
     onUpdate: ({ editor: e }) => {
       onChangeRef.current?.(e.getHTML(), e.isEmpty);

@@ -47,6 +47,7 @@ export type PersonalTaskView = {
   ownerName: string | null;
   creatorId: string | null;
   creatorName: string | null;
+  creatorAvatarUrl: string | null;
   companyId: string | null;
   companyName: string | null;
   dueAtISO: string | null;
@@ -56,6 +57,9 @@ export type PersonalTaskView = {
   cancelledAtISO: string | null;
   cancelReason: string | null;
   hasDescription: boolean;
+  attachmentCount: number;
+  // Ordem manual do espaço (0198): menor primeiro dentro de cada seção.
+  sortOrder: number;
   items: PersonalItemView[];
   doneCount: number;
 };
@@ -69,6 +73,7 @@ type TaskRow = {
   created_by: string | null;
   title: string;
   description: string | null;
+  description_attachments: unknown;
   company_id: string | null;
   priority: PersonalPriority;
   status: PersonalStatus;
@@ -79,6 +84,7 @@ type TaskRow = {
   cancelled_at: string | null;
   cancel_reason: string | null;
   closed_at: string | null;
+  sort_order: number;
   companies: { name: string | null } | null;
 };
 
@@ -90,9 +96,10 @@ type ItemRow = {
   done_at: string | null;
 };
 
-// Colunas do item pessoal (inclui closed_at da 0196, p/ ordenar as fechadas).
+// Colunas do item pessoal (closed_at da 0196 ordena as fechadas; sort_order
+// da 0198 é a ordem manual; description_attachments conta anexos na linha).
 const PERSONAL_COLS =
-  "id, kind, owner_id, created_by, title, description, company_id, priority, status, due_at, remind_at, created_at, concluded_at, cancelled_at, cancel_reason, closed_at, companies(name)";
+  "id, kind, owner_id, created_by, title, description, description_attachments, company_id, priority, status, due_at, remind_at, created_at, concluded_at, cancelled_at, cancel_reason, closed_at, sort_order, companies(name)";
 
 // Tamanho da página das Concluídas (seção recolhida; "ver mais" traz a próxima).
 export const PERSONAL_DONE_PAGE = 50;
@@ -228,6 +235,7 @@ async function buildPersonalViews(
 
   return rows.map((r): PersonalTaskView => {
     const items = itemsByTask.get(r.id) ?? [];
+    const creator = r.created_by ? people.get(r.created_by) : undefined;
     return {
       id: r.id,
       kind: r.kind,
@@ -237,7 +245,8 @@ async function buildPersonalViews(
       ownerId: r.owner_id,
       ownerName: people.get(r.owner_id)?.name ?? null,
       creatorId: r.created_by,
-      creatorName: r.created_by ? (people.get(r.created_by)?.name ?? null) : null,
+      creatorName: creator?.name ?? null,
+      creatorAvatarUrl: creator?.avatarUrl ?? null,
       companyId: r.company_id,
       companyName: r.companies?.name ?? null,
       dueAtISO: r.due_at,
@@ -247,6 +256,8 @@ async function buildPersonalViews(
       cancelledAtISO: r.cancelled_at,
       cancelReason: r.cancel_reason,
       hasDescription: (r.description ?? "").trim().length > 0,
+      attachmentCount: parseTaskAttachmentMeta(r.description_attachments).length,
+      sortOrder: r.sort_order ?? 0,
       items,
       doneCount: items.filter((i) => i.done).length,
     };

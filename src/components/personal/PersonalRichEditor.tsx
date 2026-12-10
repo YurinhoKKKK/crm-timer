@@ -35,6 +35,7 @@ export default function PersonalRichEditor({
   initialAttachments = [],
   placeholder,
   toolbarOffset = "60px",
+  autoFocus = false,
   onChange,
   onAttachmentsChange,
   onUploadingChange,
@@ -51,6 +52,8 @@ export default function PersonalRichEditor({
   initialAttachments?: NoteAttachmentMeta[];
   placeholder?: string;
   toolbarOffset?: string;
+  // Cursor nasce dentro do editor ao montar (edição aberta por clique).
+  autoFocus?: boolean;
   onChange?: (html: string, isEmpty: boolean) => void;
   onAttachmentsChange?: (attachments: NoteAttachmentMeta[]) => void;
   onUploadingChange?: (uploading: boolean) => void;
@@ -82,6 +85,7 @@ export default function PersonalRichEditor({
       storage={storage}
       placeholder={placeholder}
       toolbarOffset={toolbarOffset}
+      autoFocus={autoFocus}
       onChange={onChange}
       onAttachmentsChange={onAttachmentsChange}
       onUploadingChange={onUploadingChange}

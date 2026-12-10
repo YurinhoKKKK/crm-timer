@@ -113,6 +113,21 @@ export async function cancelPersonal(
   return { error: null };
 }
 
+// Ordem manual (0198): grava 1..N na ordem recebida. A RPC só toca itens que
+// o usuário pode editar e que estão abertos; os demais são ignorados.
+export async function reorderPersonalTasks(
+  taskIds: string[]
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_task_reorder", {
+    p_ids: taskIds,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
 // Reabrir (0196): volta concluída/cancelada para aberta. A permissão (dono
 // reabre o que concluiu; criador o que cancelou; admin tudo) vive na RPC.
 export async function reopenPersonal(

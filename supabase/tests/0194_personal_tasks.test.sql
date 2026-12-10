@@ -579,5 +579,79 @@ begin
      and actor_id=v_admin and title like 'Item reaberto%';
   if v_n <> 1 then raise exception 'S15 FALHOU: admin reabrindo nao avisou o dono (%).', v_n; end if;
 
-  raise notice 'TODOS OS TESTES (S1 a S15) PASSARAM.';
+  -- ------------------------------------------------------------------
+  -- S16 (0198): ordem manual. Reorder grava 1..N na ordem recebida; id de
+  -- item alheio é IGNORADO (não estoura nem muda); item fechado é ignorado.
+  -- ------------------------------------------------------------------
+  perform set_config('request.jwt.claims', v_claims_collab, true);
+  execute 'set local role authenticated';
+  v_t1 := personal_task_create('tarefa', v_collab, 'P0198 ordem A',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  v_t2 := personal_task_create('tarefa', v_collab, 'P0198 ordem B',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  v_t3 := personal_task_create('tarefa', v_collab, 'P0198 ordem C',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  -- nova ordem: C, A, B
+  perform personal_task_reorder(array[v_t3, v_t1, v_t2]);
+  execute 'reset role';
+  select sort_order into v_n from personal_tasks where id = v_t3;
+  if v_n <> 1 then raise exception 'S16 FALHOU: C deveria ser 1 (%).', v_n; end if;
+  select sort_order into v_n from personal_tasks where id = v_t1;
+  if v_n <> 2 then raise exception 'S16 FALHOU: A deveria ser 2 (%).', v_n; end if;
+  select sort_order into v_n from personal_tasks where id = v_t2;
+  if v_n <> 3 then raise exception 'S16 FALHOU: B deveria ser 3 (%).', v_n; end if;
+  -- item de OUTRA pessoa no meio da lista: ignorado (a ordem dele não muda)
+  perform set_config('request.jwt.claims', v_claims_cons, true);
+  execute 'set local role authenticated';
+  v_lem := personal_task_create('tarefa', v_consultor, 'P0198 alheia',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  execute 'reset role';
+  select sort_order into v_n from personal_tasks where id = v_lem;
+  perform set_config('request.jwt.claims', v_claims_collab, true);
+  execute 'set local role authenticated';
+  perform personal_task_reorder(array[v_t1, v_lem, v_t2, v_t3]);
+  execute 'reset role';
+  select (sort_order = v_n) into v_ok from personal_tasks where id = v_lem;
+  if not v_ok then raise exception 'S16 FALHOU: reorder mexeu em item alheio.'; end if;
+  select sort_order into v_n from personal_tasks where id = v_t1;
+  if v_n <> 1 then raise exception 'S16 FALHOU: A deveria ser 1 (%).', v_n; end if;
+  select sort_order into v_n from personal_tasks where id = v_t3;
+  if v_n <> 4 then raise exception 'S16 FALHOU: C deveria ser 4 (%).', v_n; end if;
+  -- item FECHADO é ignorado (a ordem gravada dele fica como estava)
+  perform set_config('request.jwt.claims', v_claims_collab, true);
+  execute 'set local role authenticated';
+  perform personal_task_conclude(v_t3);
+  perform personal_task_reorder(array[v_t3, v_t2, v_t1]);
+  execute 'reset role';
+  select sort_order into v_n from personal_tasks where id = v_t3;
+  if v_n <> 4 then raise exception 'S16 FALHOU: fechada mudou de ordem (%).', v_n; end if;
+  select sort_order into v_n from personal_tasks where id = v_t2;
+  if v_n <> 2 then raise exception 'S16 FALHOU: B deveria ser 2 (%).', v_n; end if;
+  select sort_order into v_n from personal_tasks where id = v_t1;
+  if v_n <> 3 then raise exception 'S16 FALHOU: A deveria ser 3 (%).', v_n; end if;
+
+  -- ------------------------------------------------------------------
+  -- S17 (0199): três criações seguidas NÃO empatam; cada nova entra no
+  -- topo do espaço do dono (sort_order estritamente menor que a anterior).
+  -- ------------------------------------------------------------------
+  perform set_config('request.jwt.claims', v_claims_collab, true);
+  execute 'set local role authenticated';
+  v_t1 := personal_task_create('tarefa', v_collab, 'P0199 primeira',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  v_t2 := personal_task_create('tarefa', v_collab, 'P0199 segunda',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  v_t3 := personal_task_create('tarefa', v_collab, 'P0199 terceira',
+            null, '[]'::jsonb, null, 'media', null, null, null);
+  execute 'reset role';
+  select count(distinct sort_order) into v_n
+    from personal_tasks where id in (v_t1, v_t2, v_t3);
+  if v_n <> 3 then raise exception 'S17 FALHOU: criações empataram (% distintos).', v_n; end if;
+  select ((select sort_order from personal_tasks where id = v_t3)
+        < (select sort_order from personal_tasks where id = v_t2)
+    and (select sort_order from personal_tasks where id = v_t2)
+        < (select sort_order from personal_tasks where id = v_t1))
+    into v_ok;
+  if not v_ok then raise exception 'S17 FALHOU: nova criação não entrou no topo.'; end if;
+
+  raise notice 'TODOS OS TESTES (S1 a S17) PASSARAM.';
 end $$;

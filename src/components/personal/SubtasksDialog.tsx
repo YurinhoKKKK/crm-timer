@@ -59,7 +59,10 @@ export default function SubtasksDialog({
   const allLabel = mode === "concluir" ? "Concluir todas" : "Reabrir todas";
 
   return createPortal(
-    <div className="fixed inset-0 z-lightbox flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-lightbox flex items-center justify-center p-4"
+      data-pessoal-overlay=""
+    >
       <div
         className="absolute inset-0 bg-gunmetal/50 backdrop-blur-sm"
         onClick={onClose}

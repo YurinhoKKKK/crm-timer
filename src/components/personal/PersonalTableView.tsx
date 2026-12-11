@@ -531,6 +531,15 @@ function TaskRowLine({
   const toggleMenu = (cell: string) =>
     setCellMenu(isMenu(cell) ? null : menuKey(cell));
 
+  // Busca do seletor de pessoa (mesmo desenho do painel), zerada a cada
+  // abertura da célula.
+  const [cellQuery, setCellQuery] = useState("");
+  const filteredPeople = cellQuery.trim()
+    ? people.filter((p) =>
+        p.name.toLowerCase().includes(cellQuery.trim().toLowerCase())
+      )
+    : people;
+
   const cellBtn =
     "flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd disabled:cursor-default disabled:hover:bg-transparent";
 
@@ -651,7 +660,10 @@ function TaskRowLine({
             type="button"
             disabled={!task.parentId || !canEdit}
             className={cellBtn}
-            onClick={() => toggleMenu("responsavel")}
+            onClick={() => {
+              setCellQuery("");
+              toggleMenu("responsavel");
+            }}
             title={
               task.parentId
                 ? "Trocar o responsável"
@@ -668,8 +680,16 @@ function TaskRowLine({
             onClose={() => setCellMenu(null)}
             width="w-64"
           >
+            <input
+              value={cellQuery}
+              onChange={(e) => setCellQuery(e.target.value)}
+              placeholder="Buscar pessoa"
+              aria-label="Buscar pessoa"
+              className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
+              autoFocus
+            />
             <div className="max-h-56 overflow-y-auto">
-              {people.map((p) => (
+              {filteredPeople.map((p) => (
                 <PopItem
                   key={p.id}
                   onClick={() => {
@@ -683,6 +703,11 @@ function TaskRowLine({
                   </span>
                 </PopItem>
               ))}
+              {filteredPeople.length === 0 && (
+                <p className="px-2.5 py-2 text-sm text-fg-subtle">
+                  Ninguém com esse nome.
+                </p>
+              )}
             </div>
           </Popover>
         </div>

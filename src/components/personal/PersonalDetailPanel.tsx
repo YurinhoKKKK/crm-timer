@@ -160,8 +160,12 @@ export default function PersonalDetailPanel({
   }, []);
 
   // Clique FORA fecha (a lista continua visível e clicável por trás).
+  // Menus e diálogos PORTALIZADOS (Popover no body, SubtasksDialog) ficam
+  // fora do DOM do painel: cliques neles NÃO são "fora".
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("[data-pessoal-overlay]")) return;
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         onClose();
       }

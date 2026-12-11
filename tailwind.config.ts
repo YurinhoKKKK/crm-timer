@@ -72,6 +72,9 @@ const config: Config = {
         pill: "45",
         overlay: "50",
         sheet: "60",
+        // Menus suspensos em PORTAL (Popover do Pessoal): precisam cobrir o
+        // detalhe (z-sheet), de onde a maioria abre, e ficar sob o lightbox.
+        menu: "70",
         lightbox: "100",
         toast: "110",
       },

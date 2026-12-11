@@ -355,6 +355,9 @@ export default function PersonalListView({
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Menu, diálogo ou popover aberto (portais marcados): atalhos globais
+      // NÃO disparam — digitar num seletor não pode acionar "N" etc.
+      if (document.querySelector("[data-pessoal-overlay]")) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         quickRef.current?.focus();

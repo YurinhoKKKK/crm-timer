@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalendarDays, Trash2 } from "lucide-react";
 import { DateTimeField } from "@/components/DateField";
+import { todayBRT } from "@/lib/date-picker";
 import { btnPrimary } from "@/lib/ui";
 import Popover, { PopItem } from "@/components/personal/Popover";
 import {
@@ -34,11 +35,14 @@ export default function DateMenu({
 }) {
   const [choosing, setChoosing] = useState(false);
   const [local, setLocal] = useState("");
+  // Lembrete no passado não faz sentido: a mensagem segura o Aplicar.
+  const [timeError, setTimeError] = useState<string | null>(null);
   // Calculados ao renderizar o menu aberto: atalhos nunca apontam o passado.
   const presets = kind === "prazo" ? duePresets(Date.now()) : remindPresets(Date.now());
 
   function close() {
     setChoosing(false);
+    setTimeError(null);
     onClose();
   }
 
@@ -81,22 +85,43 @@ export default function DateMenu({
         </>
       ) : (
         <div className="p-1.5">
+          {/* inline: o calendário abre NA superfície do menu (um dropdown
+              absoluto aqui dentro seria recortado pelo max-height do portal);
+              o menu cresce e o Popover cuida da colisão com a tela. Lembrete
+              não aceita dia passado (minIso) nem horário que já passou hoje. */}
           <DateTimeField
             value={local}
-            onChange={setLocal}
+            onChange={(v) => {
+              setLocal(v);
+              setTimeError(null);
+            }}
             ariaLabel={kind === "prazo" ? "Prazo" : "Data e hora do lembrete"}
+            inline
+            minIso={kind === "lembrete" ? todayBRT() : undefined}
           />
-          <div className="mt-2 flex justify-end">
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <p
+              className="min-h-[16px] text-xs text-red-600 dark:text-red-400"
+              role="alert"
+            >
+              {timeError ?? ""}
+            </p>
             <button
               type="button"
               className={btnPrimary}
               disabled={!local}
               onClick={() => {
                 const iso = localInputToIso(local);
-                if (iso) {
-                  onPick(iso);
-                  close();
+                if (!iso) return;
+                if (
+                  kind === "lembrete" &&
+                  new Date(iso).getTime() <= Date.now()
+                ) {
+                  setTimeError("Escolha um horário futuro");
+                  return;
                 }
+                onPick(iso);
+                close();
               }}
             >
               Aplicar

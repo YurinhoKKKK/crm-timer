@@ -1,0 +1,5 @@
+# Fim de linha ÚNICO no repositório e no checkout: LF. Evita o arquivo
+# convertido inteiro para CRLF por engano (aconteceu em notes.ts e em
+# DateField.tsx), que infla o diff e suja o blame. text=auto deixa o git
+# detectar binários sozinho; eol=lf vale também por cima de core.autocrlf.
+* text=auto eol=lf

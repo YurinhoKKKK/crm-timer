@@ -419,6 +419,7 @@ export function DateField({
   ariaLabel,
   minIso,
   maxIso,
+  inline = false,
 }: {
   value: string;
   onChange: (iso: string) => void;
@@ -427,6 +428,11 @@ export function DateField({
   // rejeita datas fora de [minIso, maxIso]. Ausente = sem restrição.
   minIso?: string;
   maxIso?: string;
+  // Calendário NA PRÓPRIA superfície (sem dropdown): para dentro de menus
+  // portalizados com rolagem (DateMenu do Pessoal), onde um popover absoluto
+  // interno seria recortado pelo max-height do menu. O menu hospedeiro cresce
+  // e cuida da colisão com a tela.
+  inline?: boolean;
 }) {
   const iso = value && isValidIso(value) ? value : null;
   const coarse = useCoarsePointer();
@@ -435,11 +441,16 @@ export function DateField({
   const [hover, setHover] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const labelId = useId();
-  useOutsideClose(open, wrapRef, () => setOpen(false));
+  useOutsideClose(open && !inline, wrapRef, () => setOpen(false));
 
   useEffect(() => {
     if (open) setView(viewFromIso(iso));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Inline: digitar uma data válida leva o calendário até ela.
+  useEffect(() => {
+    if (inline && iso) setView(viewFromIso(iso));
+  }, [inline, iso]);
 
   const pick = (picked: string) => {
     onChange(picked);
@@ -456,6 +467,35 @@ export function DateField({
         minIso={minIso}
         maxIso={maxIso}
       />
+    );
+  }
+
+  if (inline) {
+    return (
+      <div>
+        <DateTextInput
+          iso={iso}
+          ariaLabel={ariaLabel}
+          onCommit={(v) => onChange(v ?? "")}
+          onFocusOpen={() => {}}
+          minIso={minIso}
+          maxIso={maxIso}
+        />
+        <div className="mt-2">
+          <Calendar
+            view={view}
+            setView={setView}
+            start={iso}
+            end={null}
+            hover={hover}
+            setHover={setHover}
+            onPick={(picked) => onChange(picked)}
+            autoFocus={false}
+            minIso={minIso}
+            maxIso={maxIso}
+          />
+        </div>
+      </div>
     );
   }
 
@@ -663,10 +703,17 @@ export function DateTimeField({
   value,
   onChange,
   ariaLabel,
+  inline = false,
+  minIso,
 }: {
   value: string;
   onChange: (v: string) => void;
   ariaLabel?: string;
+  // Repassa o calendário inline do DateField (uso dentro de menus).
+  inline?: boolean;
+  // Data mínima selecionável ("AAAA-MM-DD"), repassada ao DateField
+  // (lembretes não aceitam dia passado).
+  minIso?: string;
 }) {
   const datePart = value.slice(0, 10);
   const timePart = value.length >= 16 ? value.slice(11, 16) : "";
@@ -677,6 +724,27 @@ export function DateTimeField({
     }
     onChange(`${d}T${t || "00:00"}`);
   };
+  if (inline) {
+    // Data (com calendário aberto na superfície) em cima; hora embaixo.
+    return (
+      <div>
+        <DateField
+          value={datePart}
+          onChange={(d) => emit(d, timePart)}
+          ariaLabel={ariaLabel}
+          inline
+          minIso={minIso}
+        />
+        <input
+          type="time"
+          value={timePart}
+          onChange={(e) => emit(datePart, e.target.value)}
+          aria-label={`${ariaLabel ?? "Data"} — hora`}
+          className={`${inputBase} mt-2 w-28`}
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div className="min-w-[150px] flex-1">
@@ -684,6 +752,7 @@ export function DateTimeField({
           value={datePart}
           onChange={(d) => emit(d, timePart)}
           ariaLabel={ariaLabel}
+          minIso={minIso}
         />
       </div>
       <input

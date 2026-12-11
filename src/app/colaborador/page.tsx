@@ -18,7 +18,7 @@ import PersonalBoard, {
   type CompanyOption,
   type PersonOption,
 } from "@/components/personal/PersonalBoard";
-import { loadPersonalSpace } from "@/lib/personal";
+import { loadMyTeamCompanyIds, loadPersonalSpace } from "@/lib/personal";
 
 type CompanyCountRow = {
   company_id: string;
@@ -140,9 +140,15 @@ export default async function ColaboradorPage({
   // Aba Pessoal (0194): o espaço do dono escolhido + pessoas internas (RPC da
   // 0195) para o "criar para um colega" e o seletor do admin. A lista de
   // empresas de referência reusa a consulta acima (mesma RLS do usuário).
-  const [personalSpace, peopleRes] = await Promise.all([
-    loadPersonalSpace(supabase, profile.id, personalOwnerId),
+  const [personalSpace, peopleRes, personalTeamIds] = await Promise.all([
+    loadPersonalSpace(
+      supabase,
+      profile.id,
+      personalOwnerId,
+      profile.role === "admin"
+    ),
     supabase.rpc("personal_people_options"),
+    loadMyTeamCompanyIds(supabase, profile.id),
   ]);
   const personalPeople: PersonOption[] = (
     (peopleRes.data as
@@ -267,8 +273,10 @@ export default async function ColaboradorPage({
               companies={companyOptions}
               open={personalSpace.open}
               done={personalSpace.done}
+              extra={personalSpace.extra}
               doneHasMore={personalSpace.doneHasMore}
               openItemId={openItemId}
+              teamCompanyIds={personalTeamIds}
             />
           )
         }

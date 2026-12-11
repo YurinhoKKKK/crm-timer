@@ -4,7 +4,7 @@ import PersonalBoard, {
   type CompanyOption,
   type PersonOption,
 } from "@/components/personal/PersonalBoard";
-import { loadPersonalSpace } from "@/lib/personal";
+import { loadMyTeamCompanyIds, loadPersonalSpace } from "@/lib/personal";
 
 // Espaço pessoal (0196): rota PRÓPRIA, liberada a TODOS os cargos internos
 // (admin, consultor, colaborador, gestor de tráfego, desenvolvedor e CS). Antes
@@ -35,11 +35,18 @@ export default async function PessoalPage({
       : profile.id;
   const openItemId = searchParams?.item ?? null;
 
-  const [personalSpace, peopleRes, companiesRes] = await Promise.all([
-    loadPersonalSpace(supabase, profile.id, personalOwnerId),
-    supabase.rpc("personal_people_options"),
-    supabase.from("companies").select("id, name"),
-  ]);
+  const [personalSpace, peopleRes, companiesRes, teamCompanyIds] =
+    await Promise.all([
+      loadPersonalSpace(
+        supabase,
+        profile.id,
+        personalOwnerId,
+        profile.role === "admin"
+      ),
+      supabase.rpc("personal_people_options"),
+      supabase.from("companies").select("id, name"),
+      loadMyTeamCompanyIds(supabase, profile.id),
+    ]);
 
   const people: PersonOption[] = (
     (peopleRes.data as
@@ -87,8 +94,10 @@ export default async function PessoalPage({
           companies={companies}
           open={personalSpace.open}
           done={personalSpace.done}
+          extra={personalSpace.extra}
           doneHasMore={personalSpace.doneHasMore}
           openItemId={openItemId}
+          teamCompanyIds={teamCompanyIds}
         />
       )}
     </AppShell>

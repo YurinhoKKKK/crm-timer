@@ -18,23 +18,34 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { ChevronsUpDown, ClipboardList, UserRound } from "lucide-react";
+import {
+  ChevronsUpDown,
+  ClipboardList,
+  LayoutList,
+  Table2,
+  UserRound,
+} from "lucide-react";
 import QuickAdd, {
   type QuickAddHandle,
   type QuickCreateInput,
 } from "@/components/personal/QuickAdd";
 import PersonalSection from "@/components/personal/PersonalSection";
+import PersonalTableView from "@/components/personal/PersonalTableView";
 import PersonalDetailPanel, {
   type SavingState,
 } from "@/components/personal/PersonalDetailPanel";
 import Popover, { PopItem } from "@/components/personal/Popover";
-import { useReducedMotion } from "@/components/personal/hooks";
+import {
+  useReducedMotion,
+  useStoredChoice,
+  useStoredSet,
+} from "@/components/personal/hooks";
 import {
   dndAnnouncementsPtBr,
   dndInstructionsPtBr,
 } from "@/components/personal/dnd-a11y";
 import { btnSecondary } from "@/lib/ui";
-import type { PersonalDetail } from "@/app/personal-actions";
+import type { PersonalDetail, SubtaskInput } from "@/app/personal-actions";
 import {
   DROPPABLE_SECTIONS,
   SECTION_TITLE,
@@ -44,19 +55,26 @@ import {
   type SectionKey,
 } from "@/lib/personal-format";
 
-// A TELA do espaço pessoal (lista + painel): criação rápida no topo, seções
-// recolhíveis com arrastar e soltar, painel lateral de detalhes. Este
-// componente é apresentacional: recebe os dados e devolve intenções; quem
-// grava (server actions) é o PersonalBoard. O demo usa o mesmo componente com
-// gravação local.
+// A TELA do espaço pessoal (lista + tabela + painel): criação rápida no topo,
+// seções recolhíveis com arrastar e soltar OU visão em tabela (alternância
+// lembrada por pessoa), painel lateral de detalhes. Este componente é
+// apresentacional: recebe os dados e devolve intenções; quem grava (server
+// actions) é o PersonalBoard.
+//
+// Subtarefas (0200): a tarefa-mãe expande inline (seta à esquerda, expansão
+// lembrada); subtarefa cujo recorte não mostra a mãe aparece avulsa na seção
+// do prazo dela com "de [mãe]". Filtro "Participo": árvores visíveis que não
+// são minhas nem criadas por mim (sou responsável de subtarefa ou do time da
+// empresa).
 
-export type PersonFilter = "minhas" | "para_outros";
+export type PersonFilter = "minhas" | "para_outros" | "participo";
 
 type Option = { id: string; name: string };
 
 export default function PersonalListView({
   open,
   done,
+  extra,
   doneHasMore,
   loadingMoreDone,
   viewerId,
@@ -65,6 +83,7 @@ export default function PersonalListView({
   spaceOwnerName,
   people,
   companies,
+  teamCompanyIds,
   filter,
   selectedId,
   detail,
@@ -77,6 +96,9 @@ export default function PersonalListView({
   onReopen,
   onCancelTask,
   onPatch,
+  onSetStatus,
+  onAddSubtask,
+  onReorderSubtasks,
   onReorder,
   onDropTo,
   onLoadMoreDone,
@@ -90,6 +112,9 @@ export default function PersonalListView({
 }: {
   open: RowTask[];
   done: RowTask[];
+  // Fora das listas, mas necessárias à tela: mães de subtarefas e subtarefas
+  // fechadas de mães abertas (aparecem dentro da mãe e no painel).
+  extra: RowTask[];
   doneHasMore: boolean;
   loadingMoreDone?: boolean;
   viewerId: string;
@@ -98,6 +123,8 @@ export default function PersonalListView({
   spaceOwnerName: string;
   people: Option[];
   companies: Option[];
+  // Empresas que EU atendo (liga o "Adicionar subtarefa" do time).
+  teamCompanyIds: string[];
   filter: PersonFilter;
   selectedId: string | null;
   detail: PersonalDetail | null;
@@ -110,6 +137,9 @@ export default function PersonalListView({
   onReopen: (id: string) => void;
   onCancelTask: (id: string, reason: string) => void;
   onPatch: (id: string, patch: PersonalPatch) => void;
+  onSetStatus: (id: string, status: "aberta" | "em_andamento") => void;
+  onAddSubtask: (parentId: string, input: SubtaskInput) => void;
+  onReorderSubtasks: (parentId: string, ids: string[]) => void;
   onReorder: (section: SectionKey, ids: string[]) => void;
   // orderedIds: a NOVA ordem da seção de destino (o item movido entra no topo),
   // para a posição visual ficar gravada junto com o prazo.
@@ -134,20 +164,84 @@ export default function PersonalListView({
   const viewingOther = spaceOwnerId !== viewerId;
   const nowMs = Date.now();
 
-  // Recorte da tela por filtro (a RLS já limitou o que chega).
+  // Alternância Lista/Tabela (lembrada por pessoa; não há preferência no banco).
+  const [view, setView] = useStoredChoice<"lista" | "tabela">(
+    "crm:pessoal:view",
+    "lista",
+    ["lista", "tabela"]
+  );
+  // Mães expandidas (lembrado).
+  const [expandedIds, toggleExpanded] = useStoredSet("crm:pessoal:expandidas");
+
+  // Resolve QUALQUER tarefa que a tela conheça (listas, extras e subtarefas
+  // aninhadas) — painel, mãe de subtarefa e permissões por árvore.
+  const getTask = useMemo(() => {
+    const byId = new Map<string, RowTask>();
+    for (const t of [...open, ...done, ...extra]) {
+      byId.set(t.id, t);
+      for (const s of t.subtasks) if (!byId.has(s.id)) byId.set(s.id, s);
+    }
+    return (id: string) => byId.get(id);
+  }, [open, done, extra]);
+
+  // Recorte da tela por filtro (a RLS já limitou o que chega). Linha de topo =
+  // raiz do recorte OU subtarefa cuja mãe NÃO está no recorte (avulsa, com a
+  // marca "de [mãe]"). Subtarefa de mãe exibida vive só dentro da mãe.
   const visibleOpen = useMemo(() => {
-    if (viewingOther) return open.filter((t) => t.ownerId === spaceOwnerId);
-    if (filter === "para_outros")
-      return open.filter((t) => t.creatorId === viewerId && t.ownerId !== viewerId);
-    return open.filter((t) => t.ownerId === viewerId);
+    let roots: RowTask[];
+    let subs: RowTask[];
+    if (viewingOther) {
+      roots = open.filter((t) => !t.parentId && t.ownerId === spaceOwnerId);
+      subs = open.filter((t) => t.parentId && t.ownerId === spaceOwnerId);
+    } else if (filter === "para_outros") {
+      roots = open.filter(
+        (t) => !t.parentId && t.creatorId === viewerId && t.ownerId !== viewerId
+      );
+      subs = open.filter(
+        (t) => t.parentId && t.creatorId === viewerId && t.ownerId !== viewerId
+      );
+    } else if (filter === "participo") {
+      // Árvores dos outros em que eu participo (subtarefa minha ou time).
+      roots = open.filter(
+        (t) => !t.parentId && t.ownerId !== viewerId && t.creatorId !== viewerId
+      );
+      subs = [];
+    } else {
+      roots = open.filter((t) => !t.parentId && t.ownerId === viewerId);
+      subs = open.filter((t) => t.parentId && t.ownerId === viewerId);
+    }
+    const rootIds = new Set(roots.map((t) => t.id));
+    return [...roots, ...subs.filter((t) => !rootIds.has(t.parentId!))];
   }, [open, filter, viewingOther, spaceOwnerId, viewerId]);
 
+  const visibleOpenRootIds = useMemo(
+    () => new Set(visibleOpen.filter((t) => !t.parentId).map((t) => t.id)),
+    [visibleOpen]
+  );
+
   const visibleDone = useMemo(() => {
-    if (viewingOther) return done.filter((t) => t.ownerId === spaceOwnerId);
-    if (filter === "para_outros")
-      return done.filter((t) => t.creatorId === viewerId && t.ownerId !== viewerId);
-    return done.filter((t) => t.ownerId === viewerId);
-  }, [done, filter, viewingOther, spaceOwnerId, viewerId]);
+    let list: RowTask[];
+    if (viewingOther) list = done.filter((t) => t.ownerId === spaceOwnerId);
+    else if (filter === "para_outros")
+      list = done.filter(
+        (t) => t.creatorId === viewerId && t.ownerId !== viewerId
+      );
+    else if (filter === "participo")
+      list = done.filter(
+        (t) => !t.parentId && t.ownerId !== viewerId && t.creatorId !== viewerId
+      );
+    else list = done.filter((t) => t.ownerId === viewerId);
+    // Subtarefa fechada de mãe exibida (viva OU finalizada na própria
+    // lista): só dentro da mãe, nunca em dobro como linha avulsa.
+    const doneRootIds = new Set(
+      list.filter((t) => !t.parentId).map((t) => t.id)
+    );
+    return list.filter(
+      (t) =>
+        !t.parentId ||
+        (!visibleOpenRootIds.has(t.parentId) && !doneRootIds.has(t.parentId))
+    );
+  }, [done, filter, viewingOther, spaceOwnerId, viewerId, visibleOpenRootIds]);
 
   const sections = useMemo(
     () => groupSections(visibleOpen, nowMs),
@@ -166,8 +260,8 @@ export default function PersonalListView({
   }, [sections, visibleDone]);
 
   // Arrasto de TAREFAS entre/dentro de seções. A ordem manual vale na lista
-  // "Minhas" (um espaço só); na lista "para outros" cada item pertence ao
-  // espaço de OUTRA pessoa, então ali não há arrasto.
+  // "Minhas" (um espaço só); em "para outros"/"participo" cada item pertence
+  // ao espaço de OUTRA pessoa, então ali não há arrasto.
   const dragEnabled = filter === "minhas" || viewingOther;
   const [activeTask, setActiveTask] = useState<RowTask | null>(null);
   const [overSection, setOverSection] = useState<SectionKey | null>(null);
@@ -189,8 +283,7 @@ export default function PersonalListView({
     if (id.startsWith("sec:")) {
       return `a seção ${SECTION_TITLE[id.slice(4) as SectionKey] ?? id.slice(4)}`;
     }
-    const t = open.find((x) => x.id === id) ?? done.find((x) => x.id === id);
-    return t ? t.title : "o item";
+    return getTask(id)?.title ?? "o item";
   }
 
   function resolveSection(id: string): SectionKey | null {
@@ -271,11 +364,15 @@ export default function PersonalListView({
     return () => document.removeEventListener("keydown", onKey);
   }, [selectedId, onSelect]);
 
-  const selectedTask =
-    (selectedId &&
-      (open.find((t) => t.id === selectedId) ??
-        done.find((t) => t.id === selectedId))) ||
-    null;
+  const selectedTask = (selectedId && getTask(selectedId)) || null;
+  const selectedParent =
+    selectedTask?.parentId ? (getTask(selectedTask.parentId) ?? null) : null;
+  // Time da empresa pode criar subtarefa na árvore (empresa da raiz).
+  const selectedTreeCompany = selectedTask
+    ? (selectedParent ?? selectedTask).companyId
+    : null;
+  const teamCanAdd =
+    !!selectedTreeCompany && teamCompanyIds.includes(selectedTreeCompany);
 
   const [personMenu, setPersonMenu] = useState(false);
   const [personQuery, setPersonQuery] = useState("");
@@ -299,8 +396,12 @@ export default function PersonalListView({
 
   return (
     // pb-24: o fim da lista nunca fica embaixo do aviso flutuante.
-    <div className="mx-auto w-full max-w-[680px] pb-24">
-      {/* Controles: filtro (no próprio espaço) + seletor do admin */}
+    <div
+      className={`mx-auto w-full pb-24 ${
+        view === "tabela" ? "max-w-[1060px]" : "max-w-[680px]"
+      }`}
+    >
+      {/* Controles: filtro (no próprio espaço), Lista/Tabela, seletor do admin */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {!viewingOther ? (
           <div
@@ -320,6 +421,12 @@ export default function PersonalListView({
             >
               Criadas para outros
             </FilterTab>
+            <FilterTab
+              active={filter === "participo"}
+              onClick={() => onFilterChange("participo")}
+            >
+              Participo
+            </FilterTab>
           </div>
         ) : (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-risd/40 bg-brand-tint px-3 py-1 text-xs font-medium text-fg">
@@ -328,56 +435,94 @@ export default function PersonalListView({
           </span>
         )}
 
-        {viewerIsAdmin && (
-          <div className="relative">
+        <div className="flex items-center gap-2">
+          {/* Lista / Tabela */}
+          <div
+            className="flex items-center rounded-full bg-surface-2 p-0.5"
+            role="group"
+            aria-label="Modo de exibição"
+          >
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition hover:border-risd/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
-              onClick={() => {
-                setPersonQuery("");
-                setPersonMenu(!personMenu);
-              }}
-              aria-label="Ver espaço de outra pessoa"
+              aria-pressed={view === "lista"}
+              aria-label="Ver em lista"
+              title="Lista"
+              onClick={() => setView("lista")}
+              className={`rounded-full p-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd ${
+                view === "lista"
+                  ? "bg-surface text-risd shadow-sm"
+                  : "text-fg-subtle hover:text-fg"
+              }`}
             >
-              <UserRound size={13} aria-hidden />
-              {viewingOther ? spaceOwnerName : "Meu espaço"}
-              <ChevronsUpDown size={12} aria-hidden className="text-fg-subtle" />
+              <LayoutList size={14} aria-hidden />
             </button>
-            <Popover
-              open={personMenu}
-              onClose={() => setPersonMenu(false)}
-              align="right"
-              width="w-64"
+            <button
+              type="button"
+              aria-pressed={view === "tabela"}
+              aria-label="Ver em tabela"
+              title="Tabela"
+              onClick={() => setView("tabela")}
+              className={`rounded-full p-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd ${
+                view === "tabela"
+                  ? "bg-surface text-risd shadow-sm"
+                  : "text-fg-subtle hover:text-fg"
+              }`}
             >
-              <input
-                value={personQuery}
-                onChange={(e) => setPersonQuery(e.target.value)}
-                placeholder="Buscar pessoa"
-                aria-label="Buscar pessoa"
-                className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
-                autoFocus
-              />
-              <div className="max-h-64 overflow-y-auto">
-                {filteredPeople.map((p) => (
-                  <PopItem
-                    key={p.id}
-                    onClick={() => {
-                      setPersonMenu(false);
-                      onPersonChange(p.id);
-                    }}
-                  >
-                    <span className="min-w-0 truncate">
-                      {p.name}
-                      {p.id === viewerId && (
-                        <span className="text-fg-subtle"> (eu)</span>
-                      )}
-                    </span>
-                  </PopItem>
-                ))}
-              </div>
-            </Popover>
+              <Table2 size={14} aria-hidden />
+            </button>
           </div>
-        )}
+
+          {viewerIsAdmin && (
+            <div className="relative">
+              <button
+                type="button"
+                className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition hover:border-risd/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+                onClick={() => {
+                  setPersonQuery("");
+                  setPersonMenu(!personMenu);
+                }}
+                aria-label="Ver espaço de outra pessoa"
+              >
+                <UserRound size={13} aria-hidden />
+                {viewingOther ? spaceOwnerName : "Meu espaço"}
+                <ChevronsUpDown size={12} aria-hidden className="text-fg-subtle" />
+              </button>
+              <Popover
+                open={personMenu}
+                onClose={() => setPersonMenu(false)}
+                align="right"
+                width="w-64"
+              >
+                <input
+                  value={personQuery}
+                  onChange={(e) => setPersonQuery(e.target.value)}
+                  placeholder="Buscar pessoa"
+                  aria-label="Buscar pessoa"
+                  className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
+                  autoFocus
+                />
+                <div className="max-h-64 overflow-y-auto">
+                  {filteredPeople.map((p) => (
+                    <PopItem
+                      key={p.id}
+                      onClick={() => {
+                        setPersonMenu(false);
+                        onPersonChange(p.id);
+                      }}
+                    >
+                      <span className="min-w-0 truncate">
+                        {p.name}
+                        {p.id === viewerId && (
+                          <span className="text-fg-subtle"> (eu)</span>
+                        )}
+                      </span>
+                    </PopItem>
+                  ))}
+                </div>
+              </Popover>
+            </div>
+          )}
+        </div>
       </div>
 
       <QuickAdd
@@ -396,7 +541,9 @@ export default function PersonalListView({
           <div>
             <p className="text-sm font-medium text-fg">Nada por aqui ainda.</p>
             <p className="mt-0.5 text-sm text-fg-subtle">
-              Escreva acima e pressione Enter para criar a primeira tarefa.
+              {filter === "participo" && !viewingOther
+                ? "Nenhuma tarefa de colega em que você participa."
+                : "Escreva acima e pressione Enter para criar a primeira tarefa."}
             </p>
           </div>
           <p className="text-xs text-fg-subtle">
@@ -407,6 +554,27 @@ export default function PersonalListView({
             foca a criação rápida
           </p>
         </div>
+      ) : view === "tabela" ? (
+        <PersonalTableView
+          openRows={visibleOpen}
+          doneRows={visibleDone}
+          doneHasMore={doneHasMore}
+          loadingMoreDone={loadingMoreDone}
+          onLoadMoreDone={onLoadMoreDone}
+          people={people}
+          viewerId={viewerId}
+          viewerIsAdmin={viewerIsAdmin}
+          nowMs={nowMs}
+          selectedId={selectedId}
+          expandedIds={expandedIds}
+          onToggleExpand={toggleExpanded}
+          getTask={getTask}
+          onSelect={(id) => onSelect(id)}
+          onConclude={onConclude}
+          onReopen={onReopen}
+          onSetStatus={onSetStatus}
+          onPatch={onPatch}
+        />
       ) : (
         <DndContext
           id="pessoal-tarefas"
@@ -466,6 +634,8 @@ export default function PersonalListView({
                         : undefined
                   }
                   selectedId={selectedId}
+                  expandedIds={expandedIds}
+                  onToggleExpand={toggleExpanded}
                   onOpenItem={(id) => onSelect(id)}
                   onConclude={onConclude}
                   onReopen={onReopen}
@@ -485,6 +655,8 @@ export default function PersonalListView({
                 sortable={false}
                 droppable={false}
                 selectedId={selectedId}
+                expandedIds={expandedIds}
+                onToggleExpand={toggleExpanded}
                 onOpenItem={(id) => onSelect(id)}
                 onConclude={onConclude}
                 onReopen={onReopen}
@@ -526,10 +698,13 @@ export default function PersonalListView({
         <PersonalDetailPanel
           key={selectedTask.id}
           task={selectedTask}
+          parentTask={selectedParent}
           detail={detail}
           companies={companies}
+          people={people}
           viewerId={viewerId}
           viewerIsAdmin={viewerIsAdmin}
+          teamCanAdd={teamCanAdd}
           nowMs={nowMs}
           saving={saving}
           onClose={() => onSelect(null)}
@@ -537,6 +712,12 @@ export default function PersonalListView({
           onReopen={() => onReopen(selectedTask.id)}
           onCancelTask={(reason) => onCancelTask(selectedTask.id, reason)}
           onPatch={(patch) => onPatch(selectedTask.id, patch)}
+          onSetStatus={(status) => onSetStatus(selectedTask.id, status)}
+          onOpenTask={(id) => onSelect(id)}
+          onConcludeTask={onConclude}
+          onReopenTask={onReopen}
+          onAddSubtask={(input) => onAddSubtask(selectedTask.id, input)}
+          onReorderSubtasks={(ids) => onReorderSubtasks(selectedTask.id, ids)}
           onItemToggle={onItemToggle}
           onItemUpdate={onItemUpdate}
           onItemDelete={onItemDelete}

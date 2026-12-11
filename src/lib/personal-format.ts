@@ -25,6 +25,8 @@ export type PersonalPatch = Partial<{
   remindAtISO: string | null;
   priority: PersonalPriority;
   companyId: string | null;
+  // Troca de responsável (SÓ subtarefa; o banco recusa em tarefa raiz).
+  ownerId: string;
   description: { html: string; attachments: NoteAttachmentMeta[] };
   // Só a lista de anexos mudou (seção Anexos do painel); a descrição fica.
   attachments: NoteAttachmentMeta[];
@@ -268,3 +270,23 @@ export const PRIORITY_LABEL: Record<PersonalPriority, string> = {
   media: "Prioridade média",
   baixa: "Prioridade baixa",
 };
+
+// ---------------------------------------------------------------------------
+// Status (0200): "Em andamento" aparece como CHIP na linha/tabela; a seção
+// continua sendo pelo prazo. Vivo = aberta|em_andamento.
+// ---------------------------------------------------------------------------
+export function isLive(status: RowTask["status"]): boolean {
+  return status === "aberta" || status === "em_andamento";
+}
+
+export const EM_ANDAMENTO_CHIP =
+  "rounded-full border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300";
+
+// Subtarefas contadas no chip "2/5 subtarefas": canceladas ficam de fora.
+export function subProgress(subs: RowTask[]): { done: number; total: number } {
+  const counted = subs.filter((s) => s.status !== "cancelada");
+  return {
+    done: counted.filter((s) => s.status === "concluida").length,
+    total: counted.length,
+  };
+}

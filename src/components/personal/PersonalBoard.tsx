@@ -12,6 +12,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import PersonalListView, {
   type PersonFilter,
 } from "@/components/personal/PersonalListView";
+import SubtasksDialog from "@/components/personal/SubtasksDialog";
 import {
   ToastProvider,
   useToast,
@@ -20,22 +21,25 @@ import {
 import type { SavingState } from "@/components/personal/PersonalDetailPanel";
 import type { QuickCreateInput } from "@/components/personal/QuickAdd";
 import type { PersonalTaskView } from "@/lib/personal";
-import type { PersonalPatch, SectionKey } from "@/lib/personal-format";
+import { isLive, type PersonalPatch, type SectionKey } from "@/lib/personal-format";
 import {
   addPersonalItem,
   cancelPersonal,
   concludePersonal,
   createPersonal,
+  createPersonalSubtask,
   deletePersonalItem,
   getPersonalDetail,
   loadMorePersonalDone,
   reopenPersonal,
   reorderPersonalItems,
   reorderPersonalTasks,
+  setPersonalStatus,
   togglePersonalItem,
   updatePersonal,
   updatePersonalItem,
   type PersonalDetail,
+  type SubtaskInput,
 } from "@/app/personal-actions";
 
 // Contêiner REAL do espaço pessoal: liga a tela (PersonalListView) às server
@@ -43,6 +47,10 @@ import {
 // recusar, volta com um aviso. Depois de cada gravação o Next revalida a rota
 // e os props chegam frescos; o estado local re-hidrata deles (servidor é a
 // verdade). A URL carrega ?item= (link do sino) e ?pessoa= (admin).
+//
+// Subtarefas (0200): cada tarefa viva aparece na lista PLANA (open) e, quando
+// é subtarefa, TAMBÉM dentro de mother.subtasks — toda mutação otimista troca
+// as DUAS cópias (mapAll), senão a linha e a expansão divergem.
 
 export type PersonOption = { id: string; name: string };
 export type CompanyOption = { id: string; name: string };
@@ -56,8 +64,10 @@ type BoardProps = {
   companies: CompanyOption[];
   open: PersonalTaskView[];
   done: PersonalTaskView[];
+  extra: PersonalTaskView[];
   doneHasMore: boolean;
   openItemId: string | null;
+  teamCompanyIds: string[];
 };
 
 export default function PersonalBoard(props: BoardProps) {
@@ -66,6 +76,25 @@ export default function PersonalBoard(props: BoardProps) {
       <BoardInner {...props} />
     </ToastProvider>
   );
+}
+
+// Troca a tarefa id em TODAS as cópias de uma lista: a linha de topo e a
+// cópia aninhada em mother.subtasks.
+function mapAll(
+  list: PersonalTaskView[],
+  id: string,
+  fn: (t: PersonalTaskView) => PersonalTaskView
+): PersonalTaskView[] {
+  return list.map((t) => {
+    let nt = t.id === id ? fn(t) : t;
+    if (nt.subtasks.length > 0 && nt.subtasks.some((s) => s.id === id)) {
+      nt = {
+        ...nt,
+        subtasks: nt.subtasks.map((s) => (s.id === id ? fn(s) : s)),
+      };
+    }
+    return nt;
+  });
 }
 
 function BoardInner({
@@ -77,8 +106,10 @@ function BoardInner({
   companies,
   open,
   done,
+  extra,
   doneHasMore,
   openItemId,
+  teamCompanyIds,
 }: BoardProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -89,6 +120,7 @@ function BoardInner({
   // ----- estado otimista, re-hidratado quando o servidor responde -----
   const [openT, setOpenT] = useState(open);
   const [doneT, setDoneT] = useState(done);
+  const [extraT, setExtraT] = useState(extra);
   const [extraDone, setExtraDone] = useState<PersonalTaskView[]>([]);
   const [moreDone, setMoreDone] = useState(doneHasMore);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -98,17 +130,22 @@ function BoardInner({
       open
         .map(
           (t) =>
-            `${t.id}:${t.status}:${t.sortOrder}:${t.dueAtISO ?? ""}:${t.remindAtISO ?? ""}:${t.title}:${t.priority}:${t.companyId ?? ""}:${t.doneCount}/${t.items.length}:${t.attachmentCount}`
+            `${t.id}:${t.status}:${t.sortOrder}:${t.parentId ?? ""}:${t.ownerId}:${t.dueAtISO ?? ""}:${t.remindAtISO ?? ""}:${t.title}:${t.priority}:${t.companyId ?? ""}:${t.doneCount}/${t.items.length}:${t.attachmentCount}:${t.subtasks
+              .map((s) => `${s.id}.${s.status}.${s.sortOrder}.${s.ownerId}`)
+              .join(",")}`
         )
         .join("|") +
       "§" +
       done.map((t) => `${t.id}:${t.status}`).join("|") +
+      "§" +
+      extra.map((t) => `${t.id}:${t.status}:${t.title}`).join("|") +
       `§${doneHasMore}`,
-    [open, done, doneHasMore]
+    [open, done, extra, doneHasMore]
   );
   useEffect(() => {
     setOpenT(open);
     setDoneT(done);
+    setExtraT(extra);
     setExtraDone([]);
     setMoreDone(doneHasMore);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,13 +155,21 @@ function BoardInner({
   const [filter, setFilter] = useState<PersonFilter>("minhas");
 
   function findTask(id: string): PersonalTaskView | undefined {
-    return openT.find((t) => t.id === id) ?? allDone.find((t) => t.id === id);
+    for (const list of [openT, doneT, extraDone, extraT]) {
+      for (const t of list) {
+        if (t.id === id) return t;
+        const s = t.subtasks.find((x) => x.id === id);
+        if (s) return s;
+      }
+    }
+    return undefined;
   }
 
   function mutateTask(id: string, fn: (t: PersonalTaskView) => PersonalTaskView) {
-    setOpenT((list) => list.map((t) => (t.id === id ? fn(t) : t)));
-    setDoneT((list) => list.map((t) => (t.id === id ? fn(t) : t)));
-    setExtraDone((list) => list.map((t) => (t.id === id ? fn(t) : t)));
+    setOpenT((list) => mapAll(list, id, fn));
+    setDoneT((list) => mapAll(list, id, fn));
+    setExtraDone((list) => mapAll(list, id, fn));
+    setExtraT((list) => mapAll(list, id, fn));
   }
 
   // ----- seleção + URL (?item=) -----
@@ -232,6 +277,7 @@ function BoardInner({
       status: "aberta",
       ownerId: input.ownerId,
       ownerName: ownerName2,
+      ownerAvatarUrl: null,
       creatorId: viewerId,
       creatorName: people.find((p) => p.id === viewerId)?.name ?? null,
       creatorAvatarUrl: null,
@@ -246,6 +292,9 @@ function BoardInner({
       hasDescription: false,
       attachmentCount: 0,
       sortOrder: minSort - 1,
+      parentId: null,
+      parentTitle: null,
+      subtasks: [],
       items: [],
       doneCount: 0,
     };
@@ -273,11 +322,64 @@ function BoardInner({
     if (openDetail) select(realId);
   }
 
-  // ----- concluir / reabrir / cancelar (otimistas) -----
+  // ----- subtarefa nova (otimista, no painel da mãe) -----
+  async function addSubtask(parentId: string, input: SubtaskInput) {
+    const mother = findTask(parentId);
+    if (!mother) return;
+    const tempId = `tmpsub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const owner = people.find((p) => p.id === input.ownerId);
+    const maxSort = Math.max(0, ...mother.subtasks.map((s) => s.sortOrder));
+    const temp: PersonalTaskView = {
+      id: tempId,
+      kind: "tarefa",
+      title: input.title,
+      priority: input.priority,
+      status: "aberta",
+      ownerId: input.ownerId,
+      ownerName: owner?.name ?? null,
+      ownerAvatarUrl: null,
+      creatorId: viewerId,
+      creatorName: people.find((p) => p.id === viewerId)?.name ?? null,
+      creatorAvatarUrl: null,
+      companyId: mother.companyId,
+      companyName: mother.companyName,
+      dueAtISO: input.dueAtISO,
+      remindAtISO: null,
+      createdAtISO: new Date().toISOString(),
+      concludedAtISO: null,
+      cancelledAtISO: null,
+      cancelReason: null,
+      hasDescription: false,
+      attachmentCount: 0,
+      sortOrder: maxSort + 1,
+      parentId,
+      parentTitle: mother.title,
+      subtasks: [],
+      items: [],
+      doneCount: 0,
+    };
+    mutateTask(parentId, (m) => ({ ...m, subtasks: [...m.subtasks, temp] }));
+    setOpenT((list) => [...list, temp]);
+    const res = await createPersonalSubtask(parentId, input);
+    if (res.error || !res.id) {
+      mutateTask(parentId, (m) => ({
+        ...m,
+        subtasks: m.subtasks.filter((s) => s.id !== tempId),
+      }));
+      setOpenT((list) => list.filter((t) => t.id !== tempId));
+      toast({ text: res.error ?? "Não foi possível criar a subtarefa.", tone: "error" });
+      return;
+    }
+    const realId = res.id;
+    mutateTask(tempId, (t) => ({ ...t, id: realId }));
+    flashSaved();
+  }
+
+  // ----- concluir / reabrir / cancelar / status (otimistas) -----
   function applyStatus(
     id: string,
     status: PersonalTaskView["status"],
-    extra?: Partial<PersonalTaskView>
+    extraPatch?: Partial<PersonalTaskView>
   ) {
     const t = findTask(id);
     if (!t) return;
@@ -286,24 +388,68 @@ function BoardInner({
       status,
       concludedAtISO: status === "concluida" ? new Date().toISOString() : null,
       cancelledAtISO: status === "cancelada" ? new Date().toISOString() : null,
-      cancelReason: status === "cancelada" ? (extra?.cancelReason ?? null) : null,
-      ...extra,
+      cancelReason:
+        status === "cancelada" ? (extraPatch?.cancelReason ?? null) : null,
+      ...extraPatch,
     };
-    if (status === "aberta") {
+    // As cópias aninhadas acompanham sempre (mapAll).
+    mutateTask(id, () => updated);
+    if (isLive(status)) {
       setDoneT((l) => l.filter((x) => x.id !== id));
       setExtraDone((l) => l.filter((x) => x.id !== id));
       setOpenT((l) => (l.some((x) => x.id === id) ? l : [updated, ...l]));
-      mutateTask(id, () => updated);
     } else {
       setOpenT((l) => l.filter((x) => x.id !== id));
       setDoneT((l) => [updated, ...l.filter((x) => x.id !== id)]);
     }
   }
 
-  async function conclude(id: string) {
+  // A primeira subtarefa em andamento/concluída põe a mãe ABERTA em andamento
+  // (espelho otimista do trigger do banco).
+  function nudgeMother(subId: string, fromConcludedToo = false) {
+    const sub = findTask(subId);
+    if (!sub?.parentId) return;
+    const mother = findTask(sub.parentId);
+    if (!mother) return;
+    if (
+      mother.status === "aberta" ||
+      (fromConcludedToo && mother.status === "concluida")
+    ) {
+      applyStatus(mother.id, "em_andamento");
+    }
+  }
+
+  // Diálogo das ações da mãe que mexem nas subtarefas: concluir ("Concluir
+  // também as N abertas?") e reabrir ("Reabrir também as N canceladas?").
+  const [treeAsk, setTreeAsk] = useState<{
+    mode: "concluir" | "reabrir";
+    id: string;
+    count: number;
+  } | null>(null);
+
+  async function doConclude(id: string, withSubtasks: boolean) {
+    const t = findTask(id);
+    if (!t) return;
+    let cascaded = 0;
+    if (withSubtasks && !t.parentId) {
+      for (const s of t.subtasks.filter((x) => isLive(x.status))) {
+        applyStatus(s.id, "concluida");
+        cascaded += 1;
+      }
+    }
     applyStatus(id, "concluida");
-    const ok = await runSave(() => concludePersonal(id));
-    if (ok) {
+    if (t.parentId) nudgeMother(id);
+    const ok = await runSave(() => concludePersonal(id, withSubtasks));
+    if (!ok) return;
+    if (cascaded > 0) {
+      toast({
+        text:
+          cascaded === 1
+            ? "Tarefa e 1 subtarefa concluídas."
+            : `Tarefa e ${cascaded} subtarefas concluídas.`,
+        tone: "ok",
+      });
+    } else {
       toast({
         text: "Concluída.",
         tone: "ok",
@@ -312,17 +458,79 @@ function BoardInner({
     }
   }
 
-  async function reopen(id: string) {
+  async function conclude(id: string) {
+    const t = findTask(id);
+    if (!t) return;
+    const liveSubs = !t.parentId
+      ? t.subtasks.filter((s) => isLive(s.status)).length
+      : 0;
+    if (liveSubs > 0) {
+      setTreeAsk({ mode: "concluir", id, count: liveSubs });
+      return;
+    }
+    await doConclude(id, false);
+  }
+
+  async function doReopen(id: string, withSubtasks: boolean) {
+    const t = findTask(id);
+    let cascaded = 0;
+    if (withSubtasks && t && !t.parentId) {
+      // As CANCELADAS voltam junto; concluída fica concluída.
+      for (const s of t.subtasks.filter((x) => x.status === "cancelada")) {
+        applyStatus(s.id, "aberta");
+        cascaded += 1;
+      }
+    }
     applyStatus(id, "aberta");
-    await runSave(() => reopenPersonal(id));
+    // Reabrir subtarefa de mãe concluída reabre a mãe (em andamento).
+    if (t?.parentId) nudgeMother(id, true);
+    const ok = await runSave(() => reopenPersonal(id, withSubtasks));
+    if (ok && cascaded > 0) {
+      toast({
+        text:
+          cascaded === 1
+            ? "Tarefa e 1 subtarefa reabertas."
+            : `Tarefa e ${cascaded} subtarefas reabertas.`,
+        tone: "ok",
+      });
+    }
+  }
+
+  async function reopen(id: string) {
+    const t = findTask(id);
+    // Mãe CANCELADA com subtarefas canceladas: pergunta antes (as
+    // canceladas podem voltar junto).
+    if (t && !t.parentId && t.status === "cancelada") {
+      const cancelledSubs = t.subtasks.filter(
+        (s) => s.status === "cancelada"
+      ).length;
+      if (cancelledSubs > 0) {
+        setTreeAsk({ mode: "reabrir", id, count: cancelledSubs });
+        return;
+      }
+    }
+    await doReopen(id, false);
   }
 
   async function cancelTask(id: string, reason: string) {
+    const t = findTask(id);
+    if (t && !t.parentId) {
+      // Cancelar a mãe leva as subtarefas vivas junto (espelho da RPC).
+      for (const s of t.subtasks.filter((x) => isLive(x.status))) {
+        applyStatus(s.id, "cancelada", { cancelReason: reason || null });
+      }
+    }
     applyStatus(id, "cancelada", { cancelReason: reason || null });
     await runSave(() => cancelPersonal(id, reason));
   }
 
-  // ----- edição no lugar (painel) e mudança de prazo por arrasto -----
+  async function setStatus(id: string, status: "aberta" | "em_andamento") {
+    applyStatus(id, status);
+    if (status === "em_andamento") nudgeMother(id);
+    await runSave(() => setPersonalStatus(id, status));
+  }
+
+  // ----- edição no lugar (painel/tabela) e mudança de prazo por arrasto -----
   async function patch(id: string, p: PersonalPatch) {
     const before = findTask(id);
     if (!before) return;
@@ -334,6 +542,11 @@ function BoardInner({
       dueAtISO: p.dueAtISO !== undefined ? p.dueAtISO : t.dueAtISO,
       remindAtISO: p.remindAtISO !== undefined ? p.remindAtISO : t.remindAtISO,
       priority: p.priority ?? t.priority,
+      ownerId: p.ownerId ?? t.ownerId,
+      ownerName: p.ownerId
+        ? (people.find((x) => x.id === p.ownerId)?.name ?? t.ownerName)
+        : t.ownerName,
+      ownerAvatarUrl: p.ownerId ? null : t.ownerAvatarUrl,
       companyId: p.companyId !== undefined ? p.companyId : t.companyId,
       companyName:
         p.companyId !== undefined
@@ -401,6 +614,7 @@ function BoardInner({
     const ok = await runSave(() =>
       updatePersonal(id, {
         ownerId: after.ownerId,
+        newOwnerId: p.ownerId,
         title: p.title ?? after.title,
         description: html,
         attachments,
@@ -425,6 +639,31 @@ function BoardInner({
     setOpenT((list) =>
       list.map((t) => (pos.has(t.id) ? { ...t, sortOrder: pos.get(t.id)! } : t))
     );
+    const res = await reorderPersonalTasks(ids);
+    if (res.error) {
+      toast({ text: res.error, tone: "error" });
+      router.refresh();
+    }
+  }
+
+  // Irmãs dentro da mãe (painel): nova ordem 1..N só das vivas.
+  async function reorderSubtasks(parentId: string, ids: string[]) {
+    const mother = findTask(parentId);
+    if (!mother) return;
+    const by = new Map(mother.subtasks.map((s) => [s.id, s]));
+    const ordered = ids
+      .map((id, i) => {
+        const s = by.get(id);
+        return s ? { ...s, sortOrder: i + 1 } : null;
+      })
+      .filter((s): s is PersonalTaskView => !!s);
+    const rest = mother.subtasks.filter((s) => !ids.includes(s.id));
+    mutateTask(parentId, (m) => ({ ...m, subtasks: [...ordered, ...rest] }));
+    ids.forEach((id, i) => {
+      setOpenT((list) =>
+        list.map((t) => (t.id === id ? { ...t, sortOrder: i + 1 } : t))
+      );
+    });
     const res = await reorderPersonalTasks(ids);
     if (res.error) {
       toast({ text: res.error, tone: "error" });
@@ -685,39 +924,66 @@ function BoardInner({
   }
 
   return (
-    <PersonalListView
-      open={openT}
-      done={allDone}
-      doneHasMore={moreDone}
-      loadingMoreDone={loadingMore}
-      viewerId={viewerId}
-      viewerIsAdmin={viewerIsAdmin}
-      spaceOwnerId={ownerId}
-      spaceOwnerName={ownerName}
-      people={people}
-      companies={companies}
-      filter={filter}
-      selectedId={selectedId}
-      detail={detail}
-      saving={saving}
-      onFilterChange={setFilter}
-      onPersonChange={changePerson}
-      onSelect={select}
-      onQuickCreate={(input, openDetail) => void quickCreate(input, openDetail)}
-      onConclude={(id) => void conclude(id)}
-      onReopen={(id) => void reopen(id)}
-      onCancelTask={(id, reason) => void cancelTask(id, reason)}
-      onPatch={(id, p) => void patch(id, p)}
-      onReorder={(section, ids) => void reorder(section, ids)}
-      onDropTo={(target, id, orderedIds) => void dropTo(target, id, orderedIds)}
-      onLoadMoreDone={() => void loadMore()}
-      onItemToggle={itemToggle}
-      onItemUpdate={itemUpdate}
-      onItemDelete={itemDelete}
-      onItemAdd={itemAdd}
-      onItemRetry={itemRetry}
-      onItemReorder={itemReorder}
-      failedItemIds={failedItemIds}
-    />
+    <>
+      <PersonalListView
+        open={openT}
+        done={allDone}
+        extra={extraT}
+        doneHasMore={moreDone}
+        loadingMoreDone={loadingMore}
+        viewerId={viewerId}
+        viewerIsAdmin={viewerIsAdmin}
+        spaceOwnerId={ownerId}
+        spaceOwnerName={ownerName}
+        people={people}
+        companies={companies}
+        teamCompanyIds={teamCompanyIds}
+        filter={filter}
+        selectedId={selectedId}
+        detail={detail}
+        saving={saving}
+        onFilterChange={setFilter}
+        onPersonChange={changePerson}
+        onSelect={select}
+        onQuickCreate={(input, openDetail) => void quickCreate(input, openDetail)}
+        onConclude={(id) => void conclude(id)}
+        onReopen={(id) => void reopen(id)}
+        onCancelTask={(id, reason) => void cancelTask(id, reason)}
+        onPatch={(id, p) => void patch(id, p)}
+        onSetStatus={(id, status) => void setStatus(id, status)}
+        onAddSubtask={(parentId, input) => void addSubtask(parentId, input)}
+        onReorderSubtasks={(parentId, ids) => void reorderSubtasks(parentId, ids)}
+        onReorder={(section, ids) => void reorder(section, ids)}
+        onDropTo={(target, id, orderedIds) => void dropTo(target, id, orderedIds)}
+        onLoadMoreDone={() => void loadMore()}
+        onItemToggle={itemToggle}
+        onItemUpdate={itemUpdate}
+        onItemDelete={itemDelete}
+        onItemAdd={itemAdd}
+        onItemRetry={itemRetry}
+        onItemReorder={itemReorder}
+        failedItemIds={failedItemIds}
+      />
+      <SubtasksDialog
+        open={treeAsk !== null}
+        mode={treeAsk?.mode ?? "concluir"}
+        count={treeAsk?.count ?? 0}
+        onClose={() => setTreeAsk(null)}
+        onAll={() => {
+          const ask = treeAsk;
+          setTreeAsk(null);
+          if (!ask) return;
+          if (ask.mode === "concluir") void doConclude(ask.id, true);
+          else void doReopen(ask.id, true);
+        }}
+        onOnlyMain={() => {
+          const ask = treeAsk;
+          setTreeAsk(null);
+          if (!ask) return;
+          if (ask.mode === "concluir") void doConclude(ask.id, false);
+          else void doReopen(ask.id, false);
+        }}
+      />
+    </>
   );
 }

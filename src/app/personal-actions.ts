@@ -15,8 +15,10 @@ import {
 } from "@/lib/personal";
 
 // Server actions do espaço pessoal (0194). Toda escrita passa pelas RPCs
-// (personal_task_* / personal_item_*) — as regras de permissão (dono conclui e
-// edita; criador edita e cancela; admin tudo) vivem no banco.
+// (personal_task_* / personal_item_* / personal_subtask_create) — as regras
+// de permissão vivem no banco (guarda por árvore na 0200: dono/criador da mãe
+// mandam nas subtarefas; a mãe mantém dono conclui, criador cancela, admin
+// tudo; time da empresa cria subtarefa).
 
 export type PersonalInput = {
   kind: "tarefa" | "lembrete";
@@ -29,6 +31,8 @@ export type PersonalInput = {
   dueAtISO: string | null;
   remindAtISO: string | null;
   items?: string[];
+  // Troca de responsável (SÓ subtarefa; a RPC recusa em tarefa raiz).
+  newOwnerId?: string;
 };
 
 // Descrição vinda do editor → o que vai ao banco: HTML sanitizado (novo),
@@ -68,7 +72,24 @@ export async function updatePersonal(
 ): Promise<{ error: string | null }> {
   const supabase = await createClient();
   const description = await prepareDescription(input.description);
-  const metas = sanitizePersonalAttachmentInput(input.attachments, input.ownerId);
+  // Anexos já gravados continuam valendo mesmo fora da pasta do dono atual
+  // (subtarefa que trocou de responsável guarda arquivos na pasta antiga).
+  const { data: current } = await supabase
+    .from("personal_tasks")
+    .select("description_attachments")
+    .eq("id", taskId)
+    .maybeSingle();
+  const keep = new Set(
+    parseTaskAttachmentMeta(
+      (current as { description_attachments: unknown } | null)
+        ?.description_attachments
+    ).map((a) => a.path)
+  );
+  const metas = sanitizePersonalAttachmentInput(
+    input.attachments,
+    input.ownerId,
+    keep
+  );
   const { error } = await supabase.rpc("personal_task_update", {
     p_task: taskId,
     p_title: input.title,
@@ -78,6 +99,7 @@ export async function updatePersonal(
     p_priority: input.priority,
     p_due: input.dueAtISO,
     p_remind: input.remindAtISO,
+    p_owner: input.newOwnerId ?? null,
   });
   if (error) return { error: error.message };
   revalidatePath("/colaborador");
@@ -85,17 +107,65 @@ export async function updatePersonal(
   return { error: null };
 }
 
+// Concluir. withSubtasks = true (mãe): conclui também as subtarefas vivas,
+// avisando cada responsável (fluxo do diálogo "Concluir todas").
 export async function concludePersonal(
-  taskId: string
+  taskId: string,
+  withSubtasks = false
 ): Promise<{ error: string | null }> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("personal_task_conclude", {
     p_task: taskId,
+    p_with_subtasks: withSubtasks,
   });
   if (error) return { error: error.message };
   revalidatePath("/colaborador");
   revalidatePath("/pessoal");
   return { error: null };
+}
+
+// Status manual Aberta / Em andamento (0200). O automático (primeira
+// subtarefa andando põe a mãe em andamento) é trigger no banco.
+export async function setPersonalStatus(
+  taskId: string,
+  status: "aberta" | "em_andamento"
+): Promise<{ error: string | null }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("personal_task_set_status", {
+    p_task: taskId,
+    p_status: status,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null };
+}
+
+export type SubtaskInput = {
+  ownerId: string;
+  title: string;
+  dueAtISO: string | null;
+  priority: "baixa" | "media" | "alta";
+};
+
+// Criação rápida de subtarefa (0200): herda a empresa da mãe; quem pode é o
+// dono/criador da mãe, o admin e o time da empresa (regra na RPC).
+export async function createPersonalSubtask(
+  parentId: string,
+  input: SubtaskInput
+): Promise<{ error: string | null; id?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("personal_subtask_create", {
+    p_parent: parentId,
+    p_owner: input.ownerId,
+    p_title: input.title,
+    p_due: input.dueAtISO,
+    p_priority: input.priority,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/colaborador");
+  revalidatePath("/pessoal");
+  return { error: null, id: data as string };
 }
 
 export async function cancelPersonal(
@@ -128,13 +198,20 @@ export async function reorderPersonalTasks(
   return { error: null };
 }
 
-// Reabrir (0196): volta concluída/cancelada para aberta. A permissão (dono
-// reabre o que concluiu; criador o que cancelou; admin tudo) vive na RPC.
+// Reabrir (0196/0202): volta concluída/cancelada para aberta. A permissão
+// (dono reabre o que concluiu; criador o que cancelou; dono/criador da mãe
+// nas subtarefas; admin tudo) vive na RPC. withSubtasks = true (mãe): reabre
+// junto as subtarefas CANCELADAS, avisando os responsáveis (fluxo do diálogo
+// "Reabrir todas").
 export async function reopenPersonal(
-  taskId: string
+  taskId: string,
+  withSubtasks = false
 ): Promise<{ error: string | null }> {
   const supabase = await createClient();
-  const { error } = await supabase.rpc("personal_task_reopen", { p_task: taskId });
+  const { error } = await supabase.rpc("personal_task_reopen", {
+    p_task: taskId,
+    p_with_subtasks: withSubtasks,
+  });
   if (error) return { error: error.message };
   revalidatePath("/colaborador");
   revalidatePath("/pessoal");
@@ -152,7 +229,13 @@ export async function loadMorePersonalDone(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { tasks: [], hasMore: false, error: "Sessão expirada." };
-  return loadPersonalDonePage(supabase, user.id, ownerId, offset);
+  const { data: prof } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+  const isAdmin = (prof as { role: string } | null)?.role === "admin";
+  return loadPersonalDonePage(supabase, user.id, ownerId, isAdmin, offset);
 }
 
 export async function addPersonalItem(

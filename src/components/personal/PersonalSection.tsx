@@ -7,7 +7,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { ChevronRight } from "lucide-react";
-import PersonalRow from "@/components/personal/PersonalRow";
+import PersonalRow, { SubtaskLine } from "@/components/personal/PersonalRow";
 import { useStoredFlag } from "@/components/personal/hooks";
 import {
   SECTION_TITLE,
@@ -40,6 +40,8 @@ export default function PersonalSection({
   dropHint,
   emptyHint,
   selectedId,
+  expandedIds,
+  onToggleExpand,
   onOpenItem,
   onConclude,
   onReopen,
@@ -66,6 +68,9 @@ export default function PersonalSection({
   // altura antes e durante o arrasto.
   emptyHint?: string;
   selectedId: string | null;
+  // Mães com subtarefas EXPANDIDAS (lembrado pela tela em localStorage).
+  expandedIds: ReadonlySet<string>;
+  onToggleExpand: (id: string) => void;
   onOpenItem: (id: string) => void;
   onConclude: (id: string) => void;
   onReopen: (id: string) => void;
@@ -118,19 +123,45 @@ export default function PersonalSection({
         >
           <div className="space-y-px">
             {tasks.map((t) => (
-              <PersonalRow
-                key={t.id}
-                task={t}
-                nowMs={nowMs}
-                viewerId={viewerId}
-                viewerIsAdmin={viewerIsAdmin}
-                spaceOwnerId={spaceOwnerId}
-                sortable={sortable}
-                selected={selectedId === t.id}
-                onOpen={() => onOpenItem(t.id)}
-                onConclude={() => onConclude(t.id)}
-                onReopen={() => onReopen(t.id)}
-              />
+              <div key={t.id}>
+                <PersonalRow
+                  task={t}
+                  nowMs={nowMs}
+                  viewerId={viewerId}
+                  viewerIsAdmin={viewerIsAdmin}
+                  spaceOwnerId={spaceOwnerId}
+                  sortable={sortable}
+                  selected={selectedId === t.id}
+                  expanded={expandedIds.has(t.id)}
+                  onToggleExpand={
+                    t.subtasks.length > 0 ? () => onToggleExpand(t.id) : undefined
+                  }
+                  onOpenParent={
+                    t.parentId ? () => onOpenItem(t.parentId!) : undefined
+                  }
+                  onOpen={() => onOpenItem(t.id)}
+                  onConclude={() => onConclude(t.id)}
+                  onReopen={() => onReopen(t.id)}
+                />
+                {t.subtasks.length > 0 && expandedIds.has(t.id) && (
+                  <div className="space-y-px pb-1">
+                    {t.subtasks.map((s) => (
+                      <SubtaskLine
+                        key={s.id}
+                        sub={s}
+                        mother={t}
+                        nowMs={nowMs}
+                        viewerId={viewerId}
+                        viewerIsAdmin={viewerIsAdmin}
+                        selected={selectedId === s.id}
+                        onOpen={() => onOpenItem(s.id)}
+                        onConclude={() => onConclude(s.id)}
+                        onReopen={() => onReopen(s.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </SortableContext>

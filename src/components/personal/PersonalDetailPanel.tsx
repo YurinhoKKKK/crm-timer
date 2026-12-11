@@ -12,9 +12,12 @@ import {
   Building2,
   CalendarDays,
   Check,
+  CornerLeftUp,
+  Eye,
   Flag,
   MoreHorizontal,
   RotateCcw,
+  UserRound,
   X,
   XCircle,
 } from "lucide-react";
@@ -23,15 +26,17 @@ import TaskRichContent from "@/components/TaskRichContent";
 import PersonalRichEditor from "@/components/personal/PersonalRichEditor";
 import PanelChecklist from "@/components/personal/PanelChecklist";
 import PanelAttachments from "@/components/personal/PanelAttachments";
+import PanelSubtasks from "@/components/personal/PanelSubtasks";
 import Popover, { PopItem } from "@/components/personal/Popover";
 import DateMenu from "@/components/personal/DateMenu";
 import { useReducedMotion } from "@/components/personal/hooks";
 import { btnPrimary, btnSecondary, inputClass } from "@/lib/ui";
 import type { NoteAttachmentMeta } from "@/lib/notes";
 import type { PersonalPriority } from "@/lib/personal";
-import type { PersonalDetail } from "@/app/personal-actions";
+import type { PersonalDetail, SubtaskInput } from "@/app/personal-actions";
 import {
   fullDateTimeBRT,
+  isLive,
   relativeDue,
   shortDateTimeBRT,
   type PersonalPatch,
@@ -41,6 +46,8 @@ import {
 // Painel lateral de detalhes: tudo se edita NO LUGAR, com gravação ao sair do
 // campo. Em tela estreita vira tela cheia. Fecha no Esc (atalho global do
 // quadro) e clicando fora. Ações secundárias moram no menu de três pontos.
+// Subtarefa (0200) mostra "Subtarefa de [mãe]" no topo e o seletor de
+// responsável; a tarefa-mãe ganha a seção Subtarefas e o seletor de status.
 
 export type SavingState = "idle" | "saving" | "saved" | "error";
 
@@ -58,10 +65,13 @@ const PRIORITY_CHIP: Record<PersonalPriority, { on: string; label: string }> = {
 
 export default function PersonalDetailPanel({
   task,
+  parentTask,
   detail,
   companies,
+  people,
   viewerId,
   viewerIsAdmin,
+  teamCanAdd,
   nowMs,
   saving,
   onClose,
@@ -69,6 +79,12 @@ export default function PersonalDetailPanel({
   onReopen,
   onCancelTask,
   onPatch,
+  onSetStatus,
+  onOpenTask,
+  onConcludeTask,
+  onReopenTask,
+  onAddSubtask,
+  onReorderSubtasks,
   onItemToggle,
   onItemUpdate,
   onItemDelete,
@@ -78,10 +94,15 @@ export default function PersonalDetailPanel({
   failedItemIds,
 }: {
   task: RowTask;
+  // Mãe desta subtarefa (null em tarefa raiz e lembrete).
+  parentTask: RowTask | null;
   detail: PersonalDetail | null;
   companies: { id: string; name: string }[];
+  people: { id: string; name: string }[];
   viewerId: string;
   viewerIsAdmin: boolean;
+  // Quem atende a empresa da árvore pode criar subtarefa (regra no banco).
+  teamCanAdd: boolean;
   nowMs: number;
   saving: SavingState;
   onClose: () => void;
@@ -89,6 +110,13 @@ export default function PersonalDetailPanel({
   onReopen: () => void;
   onCancelTask: (reason: string) => void;
   onPatch: (patch: PersonalPatch) => void;
+  onSetStatus: (status: "aberta" | "em_andamento") => void;
+  // Navega para outro item (a mãe ou uma subtarefa).
+  onOpenTask: (id: string) => void;
+  onConcludeTask: (id: string) => void;
+  onReopenTask: (id: string) => void;
+  onAddSubtask: (input: SubtaskInput) => void;
+  onReorderSubtasks: (ids: string[]) => void;
   onItemToggle: (itemId: string, done: boolean) => void;
   onItemUpdate: (itemId: string, content: string) => void;
   onItemDelete: (itemId: string) => void;
@@ -104,14 +132,26 @@ export default function PersonalDetailPanel({
 
   const isOwner = task.ownerId === viewerId;
   const isCreator = task.creatorId === viewerId;
-  const openTask = task.status === "aberta";
-  const canEdit = openTask && (isOwner || isCreator || viewerIsAdmin);
-  const canConclude = openTask && (isOwner || viewerIsAdmin);
-  const canCancel = openTask && (isCreator || viewerIsAdmin);
+  // Dono/criador da MÃE mandam na subtarefa ("tudo na árvore").
+  const treeMgr =
+    !!parentTask &&
+    (parentTask.ownerId === viewerId || parentTask.creatorId === viewerId);
+  const openTask = isLive(task.status);
+  const canEdit = openTask && (isOwner || isCreator || viewerIsAdmin || treeMgr);
+  const canConclude = openTask && (isOwner || viewerIsAdmin || treeMgr);
+  const canCancel = openTask && (isCreator || viewerIsAdmin || treeMgr);
   const canReopen =
     viewerIsAdmin ||
+    (!!parentTask && treeMgr && !openTask) ||
     (task.status === "concluida" && isOwner) ||
     (task.status === "cancelada" && isCreator);
+  // Subtarefas vivas da mãe (aviso no cancelamento; o diálogo de concluir
+  // vive no contêiner, que intercepta o onConclude).
+  const liveSubs = task.subtasks.filter((s) => isLive(s.status)).length;
+  const canManageSubs = openTask && (isOwner || isCreator || viewerIsAdmin);
+  const canAddSub = canManageSubs || (openTask && teamCanAdd);
+  // Nota transitória ao vincular empresa ("quem atende vai ver").
+  const [companyNote, setCompanyNote] = useState(false);
 
   // Slide de entrada (uma vez por montagem do painel).
   useEffect(() => {
@@ -145,7 +185,9 @@ export default function PersonalDetailPanel({
     if (t !== task.title) onPatch({ title: t });
   }
 
-  const [menu, setMenu] = useState<null | "acoes" | "prazo" | "lembrete" | "empresa">(null);
+  const [menu, setMenu] = useState<
+    null | "acoes" | "prazo" | "lembrete" | "empresa" | "responsavel"
+  >(null);
   const [cancelMode, setCancelMode] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [companyQuery, setCompanyQuery] = useState("");
@@ -225,7 +267,7 @@ export default function PersonalDetailPanel({
           }}
           aria-label="Título"
           className={`min-w-0 flex-1 bg-transparent text-[17px] font-semibold leading-snug text-fg focus:outline-none disabled:text-fg-muted ${
-            task.status !== "aberta" ? "line-through text-fg-subtle" : ""
+            !openTask ? "line-through text-fg-subtle" : ""
           }`}
         />
 
@@ -284,6 +326,13 @@ export default function PersonalDetailPanel({
                 <label className="mb-1 block text-xs font-medium text-fg-muted">
                   Motivo do cancelamento (opcional)
                 </label>
+                {!task.parentId && liveSubs > 0 && (
+                  <p className="mb-1.5 text-[11px] text-fg-subtle">
+                    {liveSubs === 1
+                      ? "A subtarefa aberta será cancelada também, e o responsável avisado."
+                      : `As ${liveSubs} subtarefas abertas serão canceladas também, e os responsáveis avisados.`}
+                  </p>
+                )}
                 <input
                   className={inputClass}
                   value={cancelReason}
@@ -330,8 +379,132 @@ export default function PersonalDetailPanel({
 
       {/* Corpo rolável */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
+        {/* Subtarefa: de qual tarefa ela vem (abre a mãe) */}
+        {task.parentId && (
+          <button
+            type="button"
+            onClick={() => onOpenTask(task.parentId!)}
+            title={parentTask?.title ?? task.parentTitle ?? "Tarefa principal"}
+            className="-mb-2 flex max-w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs text-fg-muted transition hover:bg-surface-2 hover:text-risd focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+          >
+            <CornerLeftUp size={13} aria-hidden className="shrink-0" />
+            <span className="min-w-0 truncate">
+              Subtarefa de{" "}
+              <span className="font-medium underline-offset-2 group-hover:underline">
+                {parentTask?.title ?? task.parentTitle ?? "tarefa"}
+              </span>
+            </span>
+          </button>
+        )}
+
         {/* Propriedades */}
         <div className="space-y-0.5">
+          {task.kind === "tarefa" && openTask && (
+            <PropRow icon={<Check size={15} />} label="Status">
+              <div className="flex gap-1.5 px-2 py-1" role="group" aria-label="Status">
+                {(
+                  [
+                    { v: "aberta", label: "Aberta" },
+                    { v: "em_andamento", label: "Em andamento" },
+                  ] as const
+                ).map(({ v, label }) => (
+                  <button
+                    key={v}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={task.status === v}
+                    onClick={() => task.status !== v && onSetStatus(v)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd ${
+                      task.status === v
+                        ? v === "em_andamento"
+                          ? "border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                          : "border-line-strong bg-surface-2 text-fg"
+                        : "border-transparent text-fg-subtle hover:border-line hover:text-fg"
+                    } ${!canEdit ? "cursor-default" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </PropRow>
+          )}
+
+          {/* Responsável: subtarefa troca (dono/criador da mãe, admin ou o
+              próprio responsável); tarefa raiz só mostra. */}
+          <PropRow icon={<UserRound size={15} />} label="Responsável">
+            {task.parentId ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  className={propValueBtn}
+                  onClick={() => {
+                    setCompanyQuery("");
+                    setMenu(menu === "responsavel" ? null : "responsavel");
+                  }}
+                >
+                  <Avatar
+                    name={task.ownerName ?? "?"}
+                    url={task.ownerAvatarUrl}
+                    size={18}
+                  />
+                  <span className="truncate text-fg">
+                    {task.ownerName ?? "colega"}
+                  </span>
+                </button>
+                <Popover
+                  open={menu === "responsavel"}
+                  onClose={() => setMenu(null)}
+                  width="w-72"
+                >
+                  <input
+                    value={companyQuery}
+                    onChange={(e) => setCompanyQuery(e.target.value)}
+                    placeholder="Buscar pessoa"
+                    aria-label="Buscar pessoa"
+                    className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
+                    autoFocus
+                  />
+                  <div className="max-h-56 overflow-y-auto">
+                    {people
+                      .filter((p) =>
+                        companyQuery.trim()
+                          ? p.name
+                              .toLowerCase()
+                              .includes(companyQuery.trim().toLowerCase())
+                          : true
+                      )
+                      .map((p) => (
+                        <PopItem
+                          key={p.id}
+                          onClick={() => {
+                            if (p.id !== task.ownerId) onPatch({ ownerId: p.id });
+                            setMenu(null);
+                          }}
+                        >
+                          <span className="min-w-0 truncate">
+                            {p.name}
+                            {p.id === viewerId && (
+                              <span className="text-fg-subtle"> (eu)</span>
+                            )}
+                          </span>
+                        </PopItem>
+                      ))}
+                  </div>
+                </Popover>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 px-2 py-1 text-sm text-fg">
+                <Avatar
+                  name={task.ownerName ?? "?"}
+                  url={task.ownerAvatarUrl}
+                  size={18}
+                />
+                <span className="truncate">{task.ownerName ?? "colega"}</span>
+              </div>
+            )}
+          </PropRow>
+
           {task.kind === "tarefa" && (
             <PropRow icon={<CalendarDays size={15} />} label="Prazo">
               <div className="relative">
@@ -419,69 +592,104 @@ export default function PersonalDetailPanel({
           )}
 
           <PropRow icon={<Building2 size={15} />} label="Empresa">
-            <div className="relative">
-              <button
-                type="button"
-                disabled={!canEdit}
-                className={propValueBtn}
-                onClick={() => {
-                  setCompanyQuery("");
-                  setMenu(menu === "empresa" ? null : "empresa");
-                }}
-              >
+            {task.parentId ? (
+              // Subtarefa herda a empresa da mãe (não troca por aqui).
+              <div className="flex items-center gap-1.5 px-2 py-1 text-sm">
                 {task.companyName ? (
-                  <span className="truncate text-fg">{task.companyName}</span>
+                  <>
+                    <span className="truncate text-fg">{task.companyName}</span>
+                    <span
+                      className="shrink-0 text-fg-subtle"
+                      title="Herdada da tarefa principal. Quem atende esta empresa vê esta tarefa."
+                    >
+                      <Eye size={13} aria-hidden />
+                    </span>
+                  </>
                 ) : (
-                  <span className="text-fg-subtle">
-                    {canEdit ? "Vincular empresa" : "Sem empresa"}
-                  </span>
+                  <span className="text-fg-subtle">Sem empresa (herdada da tarefa principal)</span>
                 )}
-              </button>
-              <Popover
-                open={menu === "empresa"}
-                onClose={() => setMenu(null)}
-                width="w-72"
-              >
-                <input
-                  value={companyQuery}
-                  onChange={(e) => setCompanyQuery(e.target.value)}
-                  placeholder="Buscar empresa"
-                  aria-label="Buscar empresa"
-                  className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
-                  autoFocus
-                />
-                <div className="max-h-56 overflow-y-auto">
-                  {task.companyId && (
-                    <PopItem
-                      tone="danger"
-                      onClick={() => {
-                        onPatch({ companyId: null });
-                        setMenu(null);
-                      }}
-                    >
-                      Remover empresa
-                    </PopItem>
+              </div>
+            ) : (
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  className={propValueBtn}
+                  onClick={() => {
+                    setCompanyQuery("");
+                    setMenu(menu === "empresa" ? null : "empresa");
+                  }}
+                >
+                  {task.companyName ? (
+                    <>
+                      <span className="truncate text-fg">{task.companyName}</span>
+                      <span
+                        className="shrink-0 text-fg-subtle"
+                        title="Visível para o time: quem atende esta empresa vê esta tarefa e as subtarefas."
+                      >
+                        <Eye size={13} aria-hidden />
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-fg-subtle">
+                      {canEdit ? "Vincular empresa" : "Sem empresa"}
+                    </span>
                   )}
-                  {filteredCompanies.map((c) => (
-                    <PopItem
-                      key={c.id}
-                      onClick={() => {
-                        onPatch({ companyId: c.id });
-                        setMenu(null);
-                      }}
-                    >
-                      <span className="min-w-0 truncate">{c.name}</span>
-                    </PopItem>
-                  ))}
-                  {filteredCompanies.length === 0 && (
-                    <p className="px-2.5 py-2 text-sm text-fg-subtle">
-                      Nenhuma empresa com esse nome.
-                    </p>
-                  )}
-                </div>
-              </Popover>
-            </div>
+                </button>
+                <Popover
+                  open={menu === "empresa"}
+                  onClose={() => setMenu(null)}
+                  width="w-72"
+                >
+                  <input
+                    value={companyQuery}
+                    onChange={(e) => setCompanyQuery(e.target.value)}
+                    placeholder="Buscar empresa"
+                    aria-label="Buscar empresa"
+                    className="mb-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:border-risd focus-visible:outline-none"
+                    autoFocus
+                  />
+                  <div className="max-h-56 overflow-y-auto">
+                    {task.companyId && (
+                      <PopItem
+                        tone="danger"
+                        onClick={() => {
+                          onPatch({ companyId: null });
+                          setCompanyNote(false);
+                          setMenu(null);
+                        }}
+                      >
+                        Remover empresa
+                      </PopItem>
+                    )}
+                    {filteredCompanies.map((c) => (
+                      <PopItem
+                        key={c.id}
+                        onClick={() => {
+                          onPatch({ companyId: c.id });
+                          setCompanyNote(true);
+                          setMenu(null);
+                        }}
+                      >
+                        <span className="min-w-0 truncate">{c.name}</span>
+                      </PopItem>
+                    ))}
+                    {filteredCompanies.length === 0 && (
+                      <p className="px-2.5 py-2 text-sm text-fg-subtle">
+                        Nenhuma empresa com esse nome.
+                      </p>
+                    )}
+                  </div>
+                </Popover>
+              </div>
+            )}
           </PropRow>
+          {companyNote && task.companyId && (
+            <p className="ml-[108px] flex items-start gap-1.5 px-2 pb-1 text-[11px] text-fg-subtle">
+              <Eye size={12} aria-hidden className="mt-0.5 shrink-0" />
+              Quem atende esta empresa vai ver esta tarefa e as subtarefas.
+            </p>
+          )}
         </div>
 
         {task.status === "cancelada" && task.cancelReason && (
@@ -533,6 +741,25 @@ export default function PersonalDetailPanel({
             onAdd={onItemAdd}
             onRetry={onItemRetry}
             onReorder={onItemReorder}
+          />
+        )}
+
+        {/* Subtarefas (só tarefa RAIZ; lembrete e subtarefa não têm) */}
+        {task.kind === "tarefa" && !task.parentId && (canAddSub || task.subtasks.length > 0) && (
+          <PanelSubtasks
+            mother={task}
+            subs={task.subtasks}
+            people={people}
+            viewerId={viewerId}
+            viewerIsAdmin={viewerIsAdmin}
+            nowMs={nowMs}
+            canManage={canManageSubs}
+            canAdd={canAddSub}
+            onOpen={onOpenTask}
+            onConclude={onConcludeTask}
+            onReopen={onReopenTask}
+            onAdd={onAddSubtask}
+            onReorder={onReorderSubtasks}
           />
         )}
       </div>

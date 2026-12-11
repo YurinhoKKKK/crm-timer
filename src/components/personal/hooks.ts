@@ -17,6 +17,63 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+// Escolha (string) persistida: alternância Lista/Tabela da tela. Mesmo
+// desenho do useStoredFlag: padrão na primeira pintura, storage depois.
+export function useStoredChoice<T extends string>(
+  key: string,
+  initial: T,
+  valid: readonly T[]
+): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(initial);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw && (valid as readonly string[]).includes(raw)) setValue(raw as T);
+    } catch {
+      /* sem storage, fica o padrão */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const set = (v: T) => {
+    setValue(v);
+    try {
+      localStorage.setItem(key, v);
+    } catch {
+      /* sem storage, segue sem memória */
+    }
+  };
+  return [value, set];
+}
+
+// Conjunto de ids persistido (expansão das subtarefas fica lembrada).
+export function useStoredSet(
+  key: string
+): [ReadonlySet<string>, (id: string) => void] {
+  const [value, setValue] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) setValue(new Set(JSON.parse(raw) as string[]));
+    } catch {
+      /* sem storage, começa vazio */
+    }
+  }, [key]);
+  const toggle = (id: string) => {
+    setValue((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem(key, JSON.stringify(Array.from(next)));
+      } catch {
+        /* sem storage, segue sem memória */
+      }
+      return next;
+    });
+  };
+  return [value, toggle];
+}
+
 // Estado booleano persistido (seções recolhidas, ocultar concluídos). Começa
 // no padrão para o servidor e a primeira pintura baterem; lê o storage após
 // montar.

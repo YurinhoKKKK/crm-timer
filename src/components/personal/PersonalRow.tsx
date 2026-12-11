@@ -3,19 +3,32 @@
 import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlarmClock, Check, GripVertical, Paperclip, XCircle } from "lucide-react";
-import Avatar from "@/components/Avatar";
 import {
+  AlarmClock,
+  Check,
+  ChevronRight,
+  GripVertical,
+  ListTree,
+  Paperclip,
+  XCircle,
+} from "lucide-react";
+import Avatar from "@/components/Avatar";
+import { shortPersonName } from "@/lib/person-name";
+import {
+  EM_ANDAMENTO_CHIP,
   PRIORITY_LABEL,
   PRIORITY_STRIPE,
+  isLive,
   relativeDue,
+  subProgress,
   type RowTask,
 } from "@/lib/personal-format";
 import { useReducedMotion } from "@/components/personal/hooks";
 
 // Linha compacta da lista: círculo de concluir, título, e à direita só o que
-// existir (prazo relativo, progresso da checklist, anexos, empresa, autor).
-// Prioridade é um filete de cor na lateral. Arrasto pela alça à esquerda.
+// existir (prazo relativo, progresso da checklist, anexos, empresa, autor,
+// chip de subtarefas, chip "Em andamento"). Prioridade é um filete de cor.
+// Arrasto pela alça à esquerda. Tarefa-mãe expande as subtarefas (seta).
 
 export default function PersonalRow({
   task,
@@ -25,6 +38,9 @@ export default function PersonalRow({
   spaceOwnerId,
   sortable,
   selected,
+  expanded = false,
+  onToggleExpand,
+  onOpenParent,
   onOpen,
   onConclude,
   onReopen,
@@ -38,6 +54,11 @@ export default function PersonalRow({
   spaceOwnerId: string;
   sortable: boolean;
   selected: boolean;
+  // Expansão das subtarefas (lembrada pela tela).
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  // Subtarefa avulsa (mãe fora do recorte atual): "de [mãe]" abre a mãe.
+  onOpenParent?: () => void;
   onOpen: () => void;
   onConclude: () => void;
   onReopen: () => void;
@@ -47,8 +68,8 @@ export default function PersonalRow({
 
   const isOwner = task.ownerId === viewerId;
   const isCreator = task.creatorId === viewerId;
-  const openTask = task.status === "aberta";
-  const canConclude = openTask && (isOwner || viewerIsAdmin);
+  const live = isLive(task.status);
+  const canConclude = live && (isOwner || viewerIsAdmin);
   const canReopen =
     viewerIsAdmin ||
     (task.status === "concluida" && isOwner) ||
@@ -73,7 +94,10 @@ export default function PersonalRow({
   const due = whenISO ? relativeDue(whenISO, nowMs) : null;
   const items = task.items.length;
   const done = task.doneCount;
-  const struck = task.status !== "aberta" || leaving;
+  const struck = !live || leaving;
+  const subs = task.subtasks ?? [];
+  const sub = subProgress(subs);
+  const showSubChip = subs.length > 0;
 
   function concludeNow() {
     if (!canConclude || leaving) return;
@@ -110,8 +134,8 @@ export default function PersonalRow({
         }
       }}
     >
-      {/* filete de prioridade (só tarefas abertas; concluída fica neutra) */}
-      {task.kind === "tarefa" && openTask && task.priority !== "baixa" && (
+      {/* filete de prioridade (só itens vivos; concluída fica neutra) */}
+      {task.kind === "tarefa" && live && task.priority !== "baixa" && (
         <span
           aria-label={PRIORITY_LABEL[task.priority]}
           title={PRIORITY_LABEL[task.priority]}
@@ -137,8 +161,31 @@ export default function PersonalRow({
         <span className="-ml-1 w-4 shrink-0" aria-hidden />
       )}
 
+      {/* seta de expandir (só tarefa-mãe com subtarefas) */}
+      {showSubChip && onToggleExpand && (
+        <button
+          type="button"
+          aria-label={expanded ? "Recolher subtarefas" : "Expandir subtarefas"}
+          aria-expanded={expanded}
+          title={expanded ? "Recolher subtarefas" : "Expandir subtarefas"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExpand();
+          }}
+          className="-ml-1 flex h-6 w-5 shrink-0 items-center justify-center rounded text-fg-subtle transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+        >
+          <ChevronRight
+            size={14}
+            aria-hidden
+            className={`transition-transform duration-150 motion-reduce:transition-none ${
+              expanded ? "rotate-90" : ""
+            }`}
+          />
+        </button>
+      )}
+
       {/* círculo de concluir / reabrir (lembrete aberto usa o despertador) */}
-      {task.kind === "lembrete" && openTask ? (
+      {task.kind === "lembrete" && live ? (
         <button
           type="button"
           disabled={!canConclude}
@@ -173,9 +220,9 @@ export default function PersonalRow({
       ) : (
         <button
           type="button"
-          disabled={openTask ? !canConclude : !canReopen}
+          disabled={live ? !canConclude : !canReopen}
           aria-label={
-            openTask
+            live
               ? canConclude
                 ? "Concluir"
                 : "Só o responsável conclui"
@@ -184,7 +231,7 @@ export default function PersonalRow({
                 : "Concluída"
           }
           title={
-            openTask
+            live
               ? canConclude
                 ? "Concluir"
                 : "Só o responsável conclui"
@@ -194,7 +241,7 @@ export default function PersonalRow({
           }
           onClick={(e) => {
             e.stopPropagation();
-            if (openTask) concludeNow();
+            if (live) concludeNow();
             else if (canReopen) onReopen();
           }}
           className={`flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd focus-visible:ring-offset-1 focus-visible:ring-offset-canvas ${
@@ -225,20 +272,54 @@ export default function PersonalRow({
             style={{ width: struck ? "100%" : "0%" }}
           />
         </span>
+        {/* subtarefa avulsa: de qual tarefa ela vem (abre a mãe) */}
+        {task.parentId && task.parentTitle && onOpenParent && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenParent();
+            }}
+            title={`Abrir ${task.parentTitle}`}
+            className="mt-0.5 block max-w-full truncate text-left text-[11px] text-fg-subtle underline-offset-2 transition hover:text-risd hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+          >
+            de {task.parentTitle}
+          </button>
+        )}
       </span>
 
       {/* metadados: só o que existir */}
       <span className="flex shrink-0 items-center gap-2.5 text-xs text-fg-subtle">
+        {task.status === "em_andamento" && (
+          <span className={EM_ANDAMENTO_CHIP}>Em andamento</span>
+        )}
         {due && (
           <span
             className={`tabular-nums ${
-              due.overdue && openTask
+              due.overdue && live
                 ? "font-semibold text-red-600 dark:text-red-400"
                 : ""
             }`}
           >
             {due.label}
           </span>
+        )}
+        {showSubChip && (
+          <button
+            type="button"
+            title={`Subtarefas: ${sub.done} de ${sub.total} concluídas`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleExpand?.();
+            }}
+            className="flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-risd/50 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd"
+          >
+            <ListTree size={12} aria-hidden />
+            <span className="tabular-nums">
+              {sub.done}/{sub.total}
+            </span>
+            <span className="hidden sm:inline">subtarefas</span>
+          </button>
         )}
         {items > 0 && (
           <span
@@ -285,6 +366,141 @@ export default function PersonalRow({
             Cancelada
           </span>
         )}
+      </span>
+    </div>
+  );
+}
+
+// Linha INDENTADA de subtarefa dentro da mãe expandida: círculo de concluir,
+// título, responsável (avatar + nome curto), prazo e status. Sem arrasto na
+// lista (a ordem entre irmãs se ajusta no painel da mãe).
+export function SubtaskLine({
+  sub,
+  mother,
+  nowMs,
+  viewerId,
+  viewerIsAdmin,
+  selected,
+  onOpen,
+  onConclude,
+  onReopen,
+}: {
+  sub: RowTask;
+  mother: RowTask;
+  nowMs: number;
+  viewerId: string;
+  viewerIsAdmin: boolean;
+  selected: boolean;
+  onOpen: () => void;
+  onConclude: () => void;
+  onReopen: () => void;
+}) {
+  const live = isLive(sub.status);
+  const treeMgr =
+    mother.ownerId === viewerId || mother.creatorId === viewerId;
+  const canConclude =
+    live && (sub.ownerId === viewerId || viewerIsAdmin || treeMgr);
+  const canReopen =
+    viewerIsAdmin ||
+    treeMgr ||
+    (sub.status === "concluida" && sub.ownerId === viewerId) ||
+    (sub.status === "cancelada" && sub.creatorId === viewerId);
+  const due = sub.dueAtISO ? relativeDue(sub.dueAtISO, nowMs) : null;
+  const struck = !live;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Abrir subtarefa ${sub.title}`}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className={`group ml-10 flex items-center gap-2.5 rounded-lg border-l-2 border-line/70 py-1.5 pl-3 pr-3 outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-risd ${
+        selected ? "bg-surface-2/80" : "hover:bg-surface-2/60"
+      }`}
+    >
+      {sub.status === "cancelada" ? (
+        <button
+          type="button"
+          disabled={!canReopen}
+          aria-label={canReopen ? "Reabrir subtarefa cancelada" : "Cancelada"}
+          title={canReopen ? "Reabrir" : "Cancelada"}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (canReopen) onReopen();
+          }}
+          className="shrink-0 rounded-full text-fg-subtle transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd disabled:cursor-default"
+        >
+          <XCircle size={17} aria-hidden />
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={live ? !canConclude : !canReopen}
+          aria-label={
+            live ? (canConclude ? "Concluir subtarefa" : "Sem permissão") : canReopen ? "Reabrir" : "Concluída"
+          }
+          title={
+            live ? (canConclude ? "Concluir" : "Só o responsável conclui") : canReopen ? "Reabrir" : "Concluída"
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            if (live) {
+              if (canConclude) onConclude();
+            } else if (canReopen) onReopen();
+          }}
+          className={`flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd ${
+            struck
+              ? "border-emerald-500 bg-emerald-500 text-white"
+              : canConclude
+                ? "border-line-strong text-transparent hover:border-emerald-500 hover:text-emerald-500"
+                : "cursor-default border-line text-transparent opacity-60"
+          }`}
+        >
+          <Check size={11} strokeWidth={3} aria-hidden />
+        </button>
+      )}
+
+      <span
+        className={`min-w-0 flex-1 truncate text-[13px] ${
+          struck ? "text-fg-subtle line-through" : "text-fg"
+        }`}
+      >
+        {sub.title}
+      </span>
+
+      <span className="flex shrink-0 items-center gap-2 text-[11px] text-fg-subtle">
+        {sub.status === "em_andamento" && (
+          <span className={EM_ANDAMENTO_CHIP}>Em andamento</span>
+        )}
+        {sub.status === "cancelada" && (
+          <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+            Cancelada
+          </span>
+        )}
+        {due && live && (
+          <span
+            className={`tabular-nums ${
+              due.overdue ? "font-semibold text-red-600 dark:text-red-400" : ""
+            }`}
+          >
+            {due.label}
+          </span>
+        )}
+        <span
+          className="flex items-center gap-1"
+          title={`Responsável: ${sub.ownerName ?? "colega"}`}
+        >
+          <Avatar name={sub.ownerName ?? "?"} url={sub.ownerAvatarUrl} size={18} />
+          <span className="hidden max-w-[90px] truncate sm:inline">
+            {shortPersonName(sub.ownerName)}
+          </span>
+        </span>
       </span>
     </div>
   );

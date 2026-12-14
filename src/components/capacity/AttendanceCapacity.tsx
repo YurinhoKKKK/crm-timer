@@ -110,7 +110,7 @@ export default function AttendanceCapacity({
 
       {tab === "resumo" && (
         <ResumoTab
-          geral={geral} byModel={byModel} unmeasured={unmeasured} median={median}
+          geral={geral} byModel={byModel} unmeasured={unmeasured}
           teamOutTask={teamOutTask} topClients={topClients} topPeople={topPeople}
           onVerClientes={() => setTab("clientes")} onVerPessoas={() => setTab("pessoas")}
         />
@@ -133,9 +133,9 @@ function BigCard({ value, title, sub }: { value: string; title: string; sub?: st
 }
 
 function ResumoTab({
-  geral, byModel, unmeasured, median, teamOutTask, topClients, topPeople, onVerClientes, onVerPessoas,
+  geral, byModel, unmeasured, teamOutTask, topClients, topPeople, onVerClientes, onVerPessoas,
 }: {
-  geral?: SummaryRow; byModel: SummaryRow[]; unmeasured?: SummaryRow; median: number;
+  geral?: SummaryRow; byModel: SummaryRow[]; unmeasured?: SummaryRow;
   teamOutTask: number; topClients: ClientRow[]; topPeople: PersonRow[];
   onVerClientes: () => void; onVerPessoas: () => void;
 }) {

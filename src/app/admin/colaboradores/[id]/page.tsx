@@ -5,7 +5,6 @@ import Avatar from "@/components/Avatar";
 import { avatarUrl } from "@/lib/avatar";
 import { formatDuration, formatDue } from "@/lib/format";
 import { STATUS_META } from "@/lib/status";
-import type { SelectOption } from "@/components/ListControls";
 import type { ComboOption } from "@/components/Combobox";
 import { tradeHint } from "@/lib/company-name";
 import TaskDetailLink from "@/components/TaskDetailLink";

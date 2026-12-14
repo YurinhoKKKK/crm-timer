@@ -326,7 +326,6 @@ export default function NotificationBell({ role }: { role: ShellRole }) {
               <ul className="divide-y divide-line">
                 {items.map((n) => {
                   const unread = !n.readAtISO;
-                  const href = notificationHref(role, n);
                   return (
                     <li key={n.id}>
                       <button

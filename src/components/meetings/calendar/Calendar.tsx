@@ -305,20 +305,18 @@ export default function Calendar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const rows = cache.get(key) ?? [];
   // Filtro de pessoas: reunião do sistema aparece se alguém LIGADO é criador ou
   // participante; evento importado aparece se o DONO da agenda está ligado
   // (decisão: todos os internos veem as agendas uns dos outros).
-  const visible = useMemo(
-    () =>
-      rows.filter((m) =>
-        isImported(m)
-          ? selected.has(m.ownerId)
-          : selected.has(m.creator.id) ||
-            m.participants.some((p) => selected.has(p.id))
-      ),
-    [rows, selected]
-  );
+  const visible = useMemo(() => {
+    const rows = cache.get(key) ?? [];
+    return rows.filter((m) =>
+      isImported(m)
+        ? selected.has(m.ownerId)
+        : selected.has(m.creator.id) ||
+          m.participants.some((p) => selected.has(p.id))
+    );
+  }, [cache, key, selected]);
 
   const ctx: MeetingActionsContext = {
     currentUserId,

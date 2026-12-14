@@ -172,7 +172,7 @@ export default function CalibrationView({
 
       {/* BLOCO 3: por empresa */}
       <div className="space-y-4">
-        {byPerson.map((p) => <PersonCompanies key={p.id} p={p} base={base} estOf={estOf} period={period} />)}
+        {byPerson.map((p) => <PersonCompanies key={p.id} p={p} estOf={estOf} period={period} />)}
       </div>
     </div>
   );
@@ -356,7 +356,7 @@ function DailyChart({ byPerson, rows }: { byPerson: Agg[]; rows: ComparisonRow[]
 }
 
 // -------------------------------------------------------- bloco 3 (por empresa)
-function PersonCompanies({ p, base, estOf, period }: { p: Agg; base: Base; estOf: (c: Co) => number; period: PeriodValue }) {
+function PersonCompanies({ p, estOf, period }: { p: Agg; estOf: (c: Co) => number; period: PeriodValue }) {
   const [open, setOpen] = useState(true);
   const [sel, setSel] = useState<Co | null>(null);
 

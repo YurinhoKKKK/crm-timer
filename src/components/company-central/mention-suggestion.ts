@@ -107,8 +107,8 @@ export function buildMentionSuggestion(
         if (item && command) command(item);
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         onStart: (props: any) => {
           items = props.items ?? [];
           selected = 0;

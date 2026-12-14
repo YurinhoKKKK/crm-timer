@@ -876,6 +876,9 @@ function PanelDescription({
   useEffect(() => {
     return () => {
       if (dirtyRef.current) {
+        // A sessão nasce DEPOIS do mount (quando a edição começa): aqui é
+        // preciso o valor mais recente; copiar p/ variável congelaria null.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
         sessionRef.current?.commit();
         onSave(htmlRef.current, attachRef.current);
         dirtyRef.current = false;

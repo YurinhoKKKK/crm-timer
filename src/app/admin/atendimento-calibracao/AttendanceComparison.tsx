@@ -3,7 +3,6 @@
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download } from "lucide-react";
-import { brDate, monthYearLabel } from "@/lib/period";
 import type { Grouping } from "./AttendanceReport";
 
 // Comparação ESTIMADO (Digisac, etapa 2) x CRONOMETRADO (calibração, 0126) para os
@@ -41,11 +40,6 @@ function fmtMin(min: number): string {
 function fmtRatio(est: number, timed: number): string {
   if (timed <= 0) return "—";
   return `${(est / timed).toFixed(2)}×`;
-}
-function bucketLabel(bucket: string, group: Grouping): string {
-  if (group === "month") return monthYearLabel(bucket.slice(0, 7));
-  if (group === "week") return `sem. ${brDate(bucket).slice(0, 5)}`;
-  return brDate(bucket).slice(0, 5);
 }
 function companyLabel(r: { company_number: string | null; company_name: string }): string {
   return r.company_number ? `${r.company_number} — ${r.company_name}` : r.company_name;

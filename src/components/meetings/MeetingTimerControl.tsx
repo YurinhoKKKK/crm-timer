@@ -133,7 +133,6 @@ export default function MeetingTimerControl({
   }, [load]);
 
   const running = !!timer?.isOpen;
-  const finalized = !!timer?.isFinalized;
   const mine = timer?.startedBy === currentUserId;
 
   // Tempo exibido ao vivo — MESMA conta do pop-up e da linha da empresa

@@ -274,7 +274,7 @@ function Calendar({
               tabIndex={tabbable ? 0 : -1}
               disabled={disabled}
               aria-label={formatPureDate(cell.iso)}
-              aria-pressed={selected}
+              aria-selected={selected}
               aria-disabled={disabled}
               aria-current={isToday ? "date" : undefined}
               onClick={() => onPick(cell.iso)}

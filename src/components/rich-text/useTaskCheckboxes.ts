@@ -26,9 +26,9 @@ export const TASK_READONLY_TITLE =
 //  · Sem permissão (ou no portal do cliente), a caixa aparece desabilitada,
 //    com cursor "not-allowed" e, quando houver, o title explicando por quê.
 //
-// Rebinda quando o HTML muda (o innerHTML é substituído) ou quando a permissão
-// muda. onToggle/onError são lidos de refs, então recriá-los a cada render não
-// provoca rebinda nem perde um clique em andamento.
+// Religa após CADA render do componente dono (ver o comentário no effect):
+// o container pode ser recriado pela hidratação sem que html/permissão mudem.
+// onToggle/onError são lidos de refs; um clique em andamento não se perde.
 export function useTaskCheckboxes(opts: {
   containerRef: RefObject<HTMLElement | null>;
   html: string;
@@ -37,7 +37,7 @@ export function useTaskCheckboxes(opts: {
   readOnlyTitle?: string;
   onError?: (message: string | null) => void;
 }): void {
-  const { containerRef, html, canEdit, onToggle, readOnlyTitle, onError } = opts;
+  const { containerRef, canEdit, onToggle, readOnlyTitle, onError } = opts;
 
   const onToggleRef = useRef(onToggle);
   const onErrorRef = useRef(onError);
@@ -46,6 +46,15 @@ export function useTaskCheckboxes(opts: {
   onErrorRef.current = onError;
   readOnlyTitleRef.current = readOnlyTitle;
 
+  // SEM lista de dependências, de propósito: religa após CADA commit. O nó do
+  // container pode ser RECRIADO sem que html/canEdit mudem — na hidratação do
+  // React 18, um setState cedo (ex.: a medição de altura do NoteBody, que
+  // recolhe textos longos) descarta o DOM do servidor e re-renderiza a
+  // subárvore no cliente; o innerHTML volta cru, sem os listeners, e um ref
+  // que troca de nó não dispara effect. Com deps [html, canEdit] as caixas
+  // dessas notas ficavam "vivas" no visual e MORTAS no servidor (nada
+  // gravava). Religar é barato (N caixas) e idempotente; um clique em
+  // andamento não se perde porque o handler lê onToggle/onError de refs.
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
@@ -112,5 +121,5 @@ export function useTaskCheckboxes(opts: {
     });
 
     return () => cleanups.forEach((fn) => fn());
-  }, [containerRef, html, canEdit]);
+  });
 }

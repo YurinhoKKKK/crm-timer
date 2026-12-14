@@ -85,8 +85,9 @@ export default function NotesPanel({
   companyName: string;
   userId: string;
   isAdmin: boolean;
-  // Painel só de leitura (cargo CS nas Atualizações da empresa): sem escrever,
-  // editar ou responder — a RLS recusaria de qualquer forma.
+  // Painel só de leitura (cargos sem escrita nas Atualizações): sem escrever,
+  // editar ou responder — a RLS recusaria de qualquer forma. O cargo CS
+  // escreve desde a 0203 (cria/edita/exclui as próprias; isAdmin fica false).
   readOnly?: boolean;
   // Rota da aba completa de Anotações da empresa (admin ou consultor).
   notesHref: string;

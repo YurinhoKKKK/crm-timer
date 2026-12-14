@@ -80,6 +80,7 @@ export default function CompanyGroupsBoard({
   consultores,
   trafficGroups,
   canManageGroups = true,
+  canWriteNotes = canManageGroups,
 }: {
   companies: CompanyItem[];
   groups: CompanyGroup[];
@@ -91,9 +92,13 @@ export default function CompanyGroupsBoard({
   consultores: SelectOption[];
   trafficGroups: { id: string; name: string }[]; // correspondência no quadro Tráfego
   // false para o cargo CS: mover empresas entre grupos continua, mas criar/
-  // renomear/excluir grupo, gerir etiquetas e escrever anotações somem (e o
-  // banco recusa de qualquer forma).
+  // renomear/excluir grupo e gerir etiquetas somem (e o banco recusa de
+  // qualquer forma).
   canManageGroups?: boolean;
+  // Escrever Atualizações pelo balão: admin OU cs (0203). Separado do
+  // canManageGroups porque o cs escreve as PRÓPRIAS sem gerenciar as dos
+  // outros — o "isAdmin" do painel continua só para admin.
+  canWriteNotes?: boolean;
 }) {
   const router = useRouter();
 
@@ -539,6 +544,7 @@ export default function CompanyGroupsBoard({
               items={section.items}
               viewerId={viewerId}
               canManageGroups={canManageGroups}
+              canWriteNotes={canWriteNotes}
               collapsed={!filtersActive && collapsed.has(section.key)}
               onToggleCollapse={() => toggleCollapse(section.key)}
               selected={selected}
@@ -663,6 +669,7 @@ function GroupSection({
   items,
   viewerId,
   canManageGroups,
+  canWriteNotes,
   collapsed,
   onToggleCollapse,
   selected,
@@ -687,6 +694,7 @@ function GroupSection({
   items: CompanyItem[];
   viewerId: string;
   canManageGroups: boolean;
+  canWriteNotes: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   selected: Set<string>;
@@ -795,7 +803,8 @@ function GroupSection({
               key={company.id}
               company={company}
               viewerId={viewerId}
-              notesReadOnly={!canManageGroups}
+              notesReadOnly={!canWriteNotes}
+              notesIsAdmin={canManageGroups}
               selected={selected.has(company.id)}
               onToggle={() => onToggleOne(company.id)}
               onDragStart={onRowDragStart}
@@ -812,6 +821,7 @@ function CompanyRow({
   company,
   viewerId,
   notesReadOnly,
+  notesIsAdmin,
   selected,
   onToggle,
   onDragStart,
@@ -819,8 +829,10 @@ function CompanyRow({
 }: {
   company: CompanyItem;
   viewerId: string;
-  // CS: o balão de anotações abre só para LER (sem criar/editar/excluir).
+  // Quem não escreve Atualizações (nem admin nem cs) abre o balão só para ler.
   notesReadOnly: boolean;
+  // Só o admin gerencia as atualizações dos OUTROS; o cs mexe nas próprias.
+  notesIsAdmin: boolean;
   selected: boolean;
   onToggle: () => void;
   onDragStart: (id: string) => void;
@@ -919,7 +931,7 @@ function CompanyRow({
           companyId={company.id}
           companyName={company.name}
           userId={viewerId}
-          isAdmin={!notesReadOnly}
+          isAdmin={notesIsAdmin}
           readOnly={notesReadOnly}
           notesHref={`/admin/empresas/${company.id}?aba=notes`}
           initialCount={company.noteCount}

@@ -165,7 +165,9 @@ export default async function EmpresaCentralPage({
               companyId={params.id}
               userId={profile.id}
               isAdmin={isAdmin}
-              readOnly={!isAdmin}
+              // CS escreve (cria/edita/exclui as próprias — 0203); isAdmin
+              // continua só do admin, que gerencia as dos outros.
+              readOnly={!isAdmin && profile.role !== "cs"}
               notes={notes}
             />
           }

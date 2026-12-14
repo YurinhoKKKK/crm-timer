@@ -245,6 +245,7 @@ export default async function EmpresasPage() {
         truncated={truncated}
         viewerId={profile.id}
         canManageGroups={isAdmin}
+        canWriteNotes={isAdmin || profile.role === "cs"}
         inUseLabels={inUseLabels}
         labelCatalog={labelCatalog}
         consultores={consultores.map((c) => ({

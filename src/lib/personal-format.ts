@@ -59,41 +59,44 @@ export function dayKeyBRT(d: Date): string {
 }
 
 // Ordem manual (0198): sort_order crescente; empate desempata por criação
-// (mais nova primeiro). Determinística sempre.
-function byManualOrder(a: RowTask, b: RowTask): number {
+// (mais nova primeiro). Determinística sempre. Compartilhada com o Kanban.
+export function compareManualOrder(a: RowTask, b: RowTask): number {
   const sa = a.sortOrder ?? 0;
   const sb = b.sortOrder ?? 0;
   if (sa !== sb) return sa - sb;
   return b.createdAtISO.localeCompare(a.createdAtISO);
 }
 
+// Em qual seção de prazo uma tarefa viva cai (lista e colunas do Kanban usam
+// o MESMO balde, para as contagens baterem entre as visões).
+export function sectionOfTask(
+  t: RowTask,
+  nowMs: number
+): Exclude<SectionKey, "concluidas"> {
+  if (t.kind === "lembrete") return "lembretes";
+  if (!t.dueAtISO) return "semdata";
+  const ms = new Date(t.dueAtISO).getTime();
+  if (ms < nowMs) return "atrasadas";
+  if (dayKeyBRT(new Date(t.dueAtISO)) === dayKeyBRT(new Date(nowMs)))
+    return "hoje";
+  return "proximas";
+}
+
 export function groupSections(
   open: RowTask[],
   nowMs: number
 ): Record<Exclude<SectionKey, "concluidas">, RowTask[]> {
-  const todayKey = dayKeyBRT(new Date(nowMs));
-  const tarefas = open.filter((t) => t.kind === "tarefa");
-  const lembretes = open.filter((t) => t.kind === "lembrete");
-  const out = {
-    atrasadas: [] as RowTask[],
-    hoje: [] as RowTask[],
-    proximas: [] as RowTask[],
-    semdata: [] as RowTask[],
-    lembretes: lembretes.slice().sort(byManualOrder),
+  const out: Record<Exclude<SectionKey, "concluidas">, RowTask[]> = {
+    atrasadas: [],
+    hoje: [],
+    proximas: [],
+    semdata: [],
+    lembretes: [],
   };
-  for (const t of tarefas) {
-    if (!t.dueAtISO) out.semdata.push(t);
-    else {
-      const ms = new Date(t.dueAtISO).getTime();
-      if (ms < nowMs) out.atrasadas.push(t);
-      else if (dayKeyBRT(new Date(t.dueAtISO)) === todayKey) out.hoje.push(t);
-      else out.proximas.push(t);
-    }
+  for (const t of open) out[sectionOfTask(t, nowMs)].push(t);
+  for (const key of Object.keys(out) as (keyof typeof out)[]) {
+    out[key].sort(compareManualOrder);
   }
-  out.atrasadas.sort(byManualOrder);
-  out.hoje.sort(byManualOrder);
-  out.proximas.sort(byManualOrder);
-  out.semdata.sort(byManualOrder);
   return out;
 }
 
@@ -213,7 +216,8 @@ function inOneHour(nowMs: number): string {
   return new Date(nowMs + 3600000).toISOString();
 }
 
-function nextMonday9(nowMs: number): string {
+// Exportada: o Kanban usa no soltar em "Próximas" e no "+" da coluna.
+export function nextMonday9(nowMs: number): string {
   const d = new Date(nowMs);
   const ahead = (8 - d.getDay()) % 7 || 7; // segunda SEGUINTE (hoje segunda = +7)
   d.setDate(d.getDate() + ahead);
@@ -271,6 +275,13 @@ export const PRIORITY_LABEL: Record<PersonalPriority, string> = {
   baixa: "Prioridade baixa",
 };
 
+// Bolinha de prioridade (célula da tabela, coluna do Kanban).
+export const PRIORITY_DOT: Record<PersonalPriority, string> = {
+  alta: "bg-red-500",
+  media: "bg-amber-400",
+  baixa: "bg-line-strong",
+};
+
 // ---------------------------------------------------------------------------
 // Status (0200): "Em andamento" aparece como CHIP na linha/tabela; a seção
 // continua sendo pelo prazo. Vivo = aberta|em_andamento.
@@ -281,6 +292,31 @@ export function isLive(status: RowTask["status"]): boolean {
 
 export const EM_ANDAMENTO_CHIP =
   "rounded-full border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300";
+
+// Permissões de UMA tarefa na tela (célula da tabela, cartão do Kanban).
+// mother: a mãe quando subtarefa (dono/criador dela mandam na árvore toda).
+export function taskAbilities(
+  task: RowTask,
+  mother: RowTask | undefined,
+  viewerId: string,
+  viewerIsAdmin: boolean
+): { live: boolean; canEdit: boolean; canConclude: boolean; canReopen: boolean } {
+  const live = isLive(task.status);
+  const treeMgr =
+    !!mother && (mother.ownerId === viewerId || mother.creatorId === viewerId);
+  const isOwner = task.ownerId === viewerId;
+  const isCreator = task.creatorId === viewerId;
+  return {
+    live,
+    canEdit: live && (isOwner || isCreator || viewerIsAdmin || treeMgr),
+    canConclude: live && (isOwner || viewerIsAdmin || treeMgr),
+    canReopen:
+      viewerIsAdmin ||
+      (!!task.parentId && treeMgr) ||
+      (task.status === "concluida" && isOwner) ||
+      (task.status === "cancelada" && isCreator),
+  };
+}
 
 // Subtarefas contadas no chip "2/5 subtarefas": canceladas ficam de fora.
 export function subProgress(subs: RowTask[]): { done: number; total: number } {

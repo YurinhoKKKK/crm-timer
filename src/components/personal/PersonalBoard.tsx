@@ -21,7 +21,7 @@ import {
 import type { SavingState } from "@/components/personal/PersonalDetailPanel";
 import type { QuickCreateInput } from "@/components/personal/QuickAdd";
 import type { PersonalTaskView } from "@/lib/personal";
-import { isLive, type PersonalPatch, type SectionKey } from "@/lib/personal-format";
+import { isLive, type PersonalPatch } from "@/lib/personal-format";
 import {
   addPersonalItem,
   cancelPersonal,
@@ -226,6 +226,7 @@ function BoardInner({
     let alive = true;
     void getPersonalDetail(selectedId).then((res) => {
       if (!alive || detailFor.current !== selectedId) return;
+      if (sessionLost(res)) return;
       if (res.detail) setDetail(res.detail);
       else {
         toast({ text: res.error ?? "Não foi possível abrir o item.", tone: "error" });
@@ -249,11 +250,23 @@ function BoardInner({
       1500
     );
   }
+  // Sessão caída: a server action redireciona para o login e a chamada
+  // resolve undefined. Não há resposta para aplicar — recarrega a rota
+  // (o Next leva à tela de login) e sai em silêncio, sem lançar.
+  function sessionLost<T>(res: T | undefined): res is undefined {
+    if (res !== undefined) return false;
+    router.refresh();
+    return true;
+  }
   async function runSave(
     fn: () => Promise<{ error: string | null }>
   ): Promise<boolean> {
     setSaving("saving");
     const res = await fn();
+    if (sessionLost(res)) {
+      setSaving("idle");
+      return false;
+    }
     if (res.error) {
       setSaving("error");
       toast({ text: res.error, tone: "error" });
@@ -273,8 +286,8 @@ function BoardInner({
       id: tempId,
       kind: input.kind,
       title: input.title,
-      priority: "media",
-      status: "aberta",
+      priority: input.priority ?? "media",
+      status: input.startInProgress ? "em_andamento" : "aberta",
       ownerId: input.ownerId,
       ownerName: ownerName2,
       ownerAvatarUrl: null,
@@ -306,10 +319,11 @@ function BoardInner({
       description: "",
       attachments: [],
       companyId: null,
-      priority: "media",
+      priority: input.priority ?? "media",
       dueAtISO: input.dueAtISO,
       remindAtISO: input.remindAtISO,
     });
+    if (sessionLost(res)) return;
     if (res.error || !res.id) {
       setOpenT((list) => list.filter((t) => t.id !== tempId));
       toast({ text: res.error ?? "Não foi possível criar.", tone: "error" });
@@ -319,6 +333,17 @@ function BoardInner({
     setOpenT((list) =>
       list.map((t) => (t.id === tempId ? { ...t, id: realId } : t))
     );
+    // "+" da coluna Em andamento: nasce aberta no banco e muda em seguida
+    // (a tela já mostrou em andamento; erro volta pela re-hidratação).
+    if (input.startInProgress) {
+      const r2 = await setPersonalStatus(realId, "em_andamento");
+      if (sessionLost(r2)) return;
+      if (r2.error) {
+        toast({ text: r2.error, tone: "error" });
+        router.refresh();
+        return;
+      }
+    }
     if (openDetail) select(realId);
   }
 
@@ -361,6 +386,7 @@ function BoardInner({
     mutateTask(parentId, (m) => ({ ...m, subtasks: [...m.subtasks, temp] }));
     setOpenT((list) => [...list, temp]);
     const res = await createPersonalSubtask(parentId, input);
+    if (sessionLost(res)) return;
     if (res.error || !res.id) {
       mutateTask(parentId, (m) => ({
         ...m,
@@ -566,6 +592,7 @@ function BoardInner({
     let d: PersonalDetail | null = detailFor.current === id ? detail : null;
     if (!d) {
       const r = await getPersonalDetail(id);
+      if (sessionLost(r)) return;
       if (!r.detail) {
         toast({ text: r.error ?? "Não foi possível gravar.", tone: "error" });
         router.refresh();
@@ -629,17 +656,19 @@ function BoardInner({
     // por baixo do eco otimista que já está na tela.
     if (ok && p.description && detailFor.current === id) {
       const r = await getPersonalDetail(id);
+      if (sessionLost(r)) return;
       if (r.detail && detailFor.current === id) setDetail(r.detail);
     }
   }
 
   // ----- ordem manual + soltar em Hoje / Sem data -----
-  async function reorder(_section: SectionKey, ids: string[]) {
+  async function reorder(ids: string[]) {
     const pos = new Map(ids.map((id, i) => [id, i + 1]));
     setOpenT((list) =>
       list.map((t) => (pos.has(t.id) ? { ...t, sortOrder: pos.get(t.id)! } : t))
     );
     const res = await reorderPersonalTasks(ids);
+    if (sessionLost(res)) return;
     if (res.error) {
       toast({ text: res.error, tone: "error" });
       router.refresh();
@@ -665,6 +694,7 @@ function BoardInner({
       );
     });
     const res = await reorderPersonalTasks(ids);
+    if (sessionLost(res)) return;
     if (res.error) {
       toast({ text: res.error, tone: "error" });
       router.refresh();
@@ -696,6 +726,7 @@ function BoardInner({
     await patch(taskId, { dueAtISO: due });
     if (orderedIds.length > 1) {
       const res = await reorderPersonalTasks(orderedIds);
+      if (sessionLost(res)) return;
       if (res.error) {
         toast({ text: res.error, tone: "error" });
         router.refresh();
@@ -708,6 +739,7 @@ function BoardInner({
     setLoadingMore(true);
     const res = await loadMorePersonalDone(ownerId, doneT.length + extraDone.length);
     setLoadingMore(false);
+    if (sessionLost(res)) return;
     if (res.error) {
       toast({ text: res.error, tone: "error" });
       return;
@@ -800,6 +832,10 @@ function BoardInner({
       res = await addPersonalItem(pend.taskId, pend.content);
     } catch {
       res = { error: "Falha de conexão ao gravar o item." };
+    }
+    if (sessionLost(res)) {
+      setSaving("idle");
+      return;
     }
     const latest = pendingAddsRef.current.get(clientId);
     if (!latest) {
@@ -953,7 +989,7 @@ function BoardInner({
         onSetStatus={(id, status) => void setStatus(id, status)}
         onAddSubtask={(parentId, input) => void addSubtask(parentId, input)}
         onReorderSubtasks={(parentId, ids) => void reorderSubtasks(parentId, ids)}
-        onReorder={(section, ids) => void reorder(section, ids)}
+        onReorder={(ids) => void reorder(ids)}
         onDropTo={(target, id, orderedIds) => void dropTo(target, id, orderedIds)}
         onLoadMoreDone={() => void loadMore()}
         onItemToggle={itemToggle}

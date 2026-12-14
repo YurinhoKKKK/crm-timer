@@ -31,6 +31,10 @@ export type QuickCreateInput = {
   ownerId: string;
   dueAtISO: string | null;
   remindAtISO: string | null;
+  // Usados pelo "+" das colunas do Kanban (a barra de criação rápida não
+  // preenche): prioridade da coluna e nascer "Em andamento".
+  priority?: "baixa" | "media" | "alta";
+  startInProgress?: boolean;
 };
 
 export type QuickAddHandle = { focus: () => void };

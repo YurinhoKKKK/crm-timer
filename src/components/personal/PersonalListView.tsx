@@ -21,6 +21,7 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   ChevronsUpDown,
   ClipboardList,
+  Columns3,
   LayoutList,
   Table2,
   UserRound,
@@ -31,6 +32,7 @@ import QuickAdd, {
 } from "@/components/personal/QuickAdd";
 import PersonalSection from "@/components/personal/PersonalSection";
 import PersonalTableView from "@/components/personal/PersonalTableView";
+import KanbanBoard from "@/components/personal/KanbanBoard";
 import PersonalDetailPanel, {
   type SavingState,
 } from "@/components/personal/PersonalDetailPanel";
@@ -140,7 +142,8 @@ export default function PersonalListView({
   onSetStatus: (id: string, status: "aberta" | "em_andamento") => void;
   onAddSubtask: (parentId: string, input: SubtaskInput) => void;
   onReorderSubtasks: (parentId: string, ids: string[]) => void;
-  onReorder: (section: SectionKey, ids: string[]) => void;
+  // Nova ordem manual (lista: dentro da seção; kanban: dentro da coluna).
+  onReorder: (ids: string[]) => void;
   // orderedIds: a NOVA ordem da seção de destino (o item movido entra no topo),
   // para a posição visual ficar gravada junto com o prazo.
   onDropTo: (
@@ -164,11 +167,12 @@ export default function PersonalListView({
   const viewingOther = spaceOwnerId !== viewerId;
   const nowMs = Date.now();
 
-  // Alternância Lista/Tabela (lembrada por pessoa; não há preferência no banco).
-  const [view, setView] = useStoredChoice<"lista" | "tabela">(
+  // Alternância Lista/Tabela/Kanban (lembrada por pessoa; sem preferência no
+  // banco).
+  const [view, setView] = useStoredChoice<"lista" | "tabela" | "kanban">(
     "crm:pessoal:view",
     "lista",
-    ["lista", "tabela"]
+    ["lista", "tabela", "kanban"]
   );
   // Mães expandidas (lembrado).
   const [expandedIds, toggleExpanded] = useStoredSet("crm:pessoal:expandidas");
@@ -316,7 +320,7 @@ export default function PersonalListView({
       const oldIndex = list.findIndex((t) => t.id === active.id);
       const newIndex = list.findIndex((t) => t.id === over.id);
       if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
-      onReorder(from, arrayMove(list, oldIndex, newIndex).map((t) => t.id));
+      onReorder(arrayMove(list, oldIndex, newIndex).map((t) => t.id));
       return;
     }
 
@@ -401,7 +405,11 @@ export default function PersonalListView({
     // pb-24: o fim da lista nunca fica embaixo do aviso flutuante.
     <div
       className={`mx-auto w-full pb-24 ${
-        view === "tabela" ? "max-w-[1060px]" : "max-w-[680px]"
+        view === "tabela"
+          ? "max-w-[1060px]"
+          : view === "kanban"
+            ? "max-w-[1400px]"
+            : "max-w-[680px]"
       }`}
     >
       {/* Controles: filtro (no próprio espaço), Lista/Tabela, seletor do admin */}
@@ -472,6 +480,20 @@ export default function PersonalListView({
               }`}
             >
               <Table2 size={14} aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "kanban"}
+              aria-label="Ver em kanban"
+              title="Kanban"
+              onClick={() => setView("kanban")}
+              className={`rounded-full p-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-risd ${
+                view === "kanban"
+                  ? "bg-surface text-risd shadow-sm"
+                  : "text-fg-subtle hover:text-fg"
+              }`}
+            >
+              <Columns3 size={14} aria-hidden />
             </button>
           </div>
 
@@ -557,6 +579,32 @@ export default function PersonalListView({
             foca a criação rápida
           </p>
         </div>
+      ) : view === "kanban" ? (
+        <KanbanBoard
+          open={visibleOpen}
+          done={visibleDone}
+          doneHasMore={doneHasMore}
+          loadingMoreDone={loadingMoreDone}
+          onLoadMoreDone={onLoadMoreDone}
+          people={people}
+          viewerId={viewerId}
+          viewerIsAdmin={viewerIsAdmin}
+          spaceOwnerId={spaceOwnerId}
+          nowMs={nowMs}
+          dragEnabled={dragEnabled}
+          selectedId={selectedId}
+          expandedIds={expandedIds}
+          onToggleExpand={toggleExpanded}
+          getTask={getTask}
+          onSelect={(id) => onSelect(id)}
+          onConclude={onConclude}
+          onReopen={onReopen}
+          onSetStatus={onSetStatus}
+          onPatch={onPatch}
+          onReorder={onReorder}
+          onReorderSubtasks={onReorderSubtasks}
+          onQuickCreate={onQuickCreate}
+        />
       ) : view === "tabela" ? (
         <PersonalTableView
           openRows={visibleOpen}

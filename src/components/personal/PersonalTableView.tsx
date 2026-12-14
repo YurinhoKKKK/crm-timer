@@ -18,10 +18,12 @@ import { shortPersonName } from "@/lib/person-name";
 import { btnSecondary } from "@/lib/ui";
 import {
   EM_ANDAMENTO_CHIP,
+  PRIORITY_DOT,
   PRIORITY_LABEL,
   isLive,
   relativeDue,
   subProgress,
+  taskAbilities,
   type PersonalPatch,
   type RowTask,
 } from "@/lib/personal-format";
@@ -48,12 +50,6 @@ const STATUS_ORDER: Record<RowTask["status"], number> = {
   concluida: 2,
   cancelada: 3,
 };
-const PRIORITY_DOT: Record<RowTask["priority"], string> = {
-  alta: "bg-red-500",
-  media: "bg-amber-400",
-  baixa: "bg-line-strong",
-};
-
 function whenISO(t: RowTask): string | null {
   return t.kind === "lembrete" ? t.remindAtISO : t.dueAtISO;
 }
@@ -507,19 +503,13 @@ function TaskRowLine({
   onSetStatus: (id: string, status: "aberta" | "em_andamento") => void;
   onPatch: (id: string, patch: PersonalPatch) => void;
 }) {
-  const live = isLive(task.status);
   const mother = motherOf ?? (task.parentId ? getTask(task.parentId) : undefined);
-  const treeMgr =
-    !!mother && (mother.ownerId === viewerId || mother.creatorId === viewerId);
-  const isOwner = task.ownerId === viewerId;
-  const isCreator = task.creatorId === viewerId;
-  const canEdit = live && (isOwner || isCreator || viewerIsAdmin || treeMgr);
-  const canConclude = live && (isOwner || viewerIsAdmin || treeMgr);
-  const canReopen =
-    viewerIsAdmin ||
-    (!!task.parentId && treeMgr) ||
-    (task.status === "concluida" && isOwner) ||
-    (task.status === "cancelada" && isCreator);
+  const { live, canEdit, canConclude, canReopen } = taskAbilities(
+    task,
+    mother,
+    viewerId,
+    viewerIsAdmin
+  );
 
   const when = whenISO(task);
   const due = when ? relativeDue(when, nowMs) : null;

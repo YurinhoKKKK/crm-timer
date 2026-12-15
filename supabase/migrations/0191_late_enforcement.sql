@@ -25,7 +25,7 @@
 -- task_instances — se não conseguir em 3s, aborta e tenta de novo, sem
 -- enfileirar o timer do time.
 --
--- Reversão: supabase/migrations/reversao/0191_reversao.sql
+-- Reversão: supabase/rollback/0191_reversao.sql
 -- Testes:   supabase/tests/0190_late_justifications.test.sql (T7/T9)
 -- =====================================================================
 set local lock_timeout = '3s';

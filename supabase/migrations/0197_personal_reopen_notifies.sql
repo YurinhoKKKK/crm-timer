@@ -7,7 +7,7 @@
 -- avisa ninguém. O tipo 'pessoal_alterada' já existe no CHECK (0196) — só o
 -- corpo da função muda.
 --
--- Reversão: supabase/migrations/reversao/0197_reversao.sql
+-- Reversão: supabase/rollback/0197_reversao.sql
 -- Testes:   S15 em supabase/tests/0194_personal_tasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

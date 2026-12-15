@@ -20,7 +20,7 @@
 -- do deploy do front novo (licao da 0186: banco exigente + front antigo
 -- travou producao).
 --
--- Reversão: supabase/migrations/reversao/0190_reversao.sql
+-- Reversão: supabase/rollback/0190_reversao.sql
 -- Testes:   supabase/tests/0190_late_justifications.test.sql
 -- =====================================================================
 

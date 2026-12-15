@@ -29,7 +29,7 @@
 --      quem tem tarefa nas empresas dele; admin ve os usuarios internos).
 --   7) Rotina late_episodes_scan agendada a cada 15 minutos (pg_cron).
 --
--- Reversão: supabase/migrations/reversao/0192_reversao.sql
+-- Reversão: supabase/rollback/0192_reversao.sql
 -- Testes:   supabase/tests/0192_late_history.test.sql
 --
 -- APLICAÇÃO EM PRODUÇÃO (só depois das 18h, fim do expediente):

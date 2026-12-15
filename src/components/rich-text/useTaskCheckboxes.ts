@@ -70,49 +70,66 @@ export function useTaskCheckboxes(opts: {
       );
       if (!input) return;
 
+      // Marcação em andamento (data-busy): o handler ainda aguarda a action.
+      // Religar não pode tocar em disabled/checked — reabriria a caixa antes
+      // da resposta e um 2º clique sairia com o token velho ("conflict",
+      // caixa revertida ao estado errado). Só o listener é reatado.
+      const busy = li.getAttribute("data-busy") === "true";
+
       // Estado exibido = data-checked do <li>.
-      input.checked = li.getAttribute("data-checked") === "true";
+      if (!busy) {
+        input.checked = li.getAttribute("data-checked") === "true";
+      }
 
       const editable = canEdit && !!onToggleRef.current;
       if (!editable) {
-        input.disabled = true;
-        input.style.cursor = "not-allowed";
-        const title = readOnlyTitleRef.current;
-        if (title) {
-          input.title = title;
-          li.querySelector("label")?.setAttribute("title", title);
+        if (!busy) {
+          input.disabled = true;
+          input.style.cursor = "not-allowed";
+          const title = readOnlyTitleRef.current;
+          if (title) {
+            input.title = title;
+            li.querySelector("label")?.setAttribute("title", title);
+          }
         }
         return;
       }
 
-      input.disabled = false;
-      input.style.cursor = "pointer";
+      if (!busy) {
+        input.disabled = false;
+        input.style.cursor = "pointer";
+      }
 
       const handler = async () => {
         const desired = input.checked;
-        // Otimista: o data-checked guia o tachado (CSS) e a próxima leitura.
-        li.setAttribute("data-checked", String(desired));
-        input.disabled = true;
-        onErrorRef.current?.(null);
-
-        let res: TaskToggleResult | undefined;
+        li.setAttribute("data-busy", "true");
         try {
-          res = await onToggleRef.current?.(index, desired);
-        } catch {
-          res = undefined;
-        }
+          // Otimista: o data-checked guia o tachado (CSS) e a próxima leitura.
+          li.setAttribute("data-checked", String(desired));
+          input.disabled = true;
+          onErrorRef.current?.(null);
 
-        input.disabled = false;
-        if (!res || res.ok === false) {
-          // Reverte a caixa e o atributo ao estado anterior.
-          const prev = !desired;
-          li.setAttribute("data-checked", String(prev));
-          input.checked = prev;
-          onErrorRef.current?.(
-            res && res.ok === false
-              ? res.message
-              : "Não foi possível salvar a alteração."
-          );
+          let res: TaskToggleResult | undefined;
+          try {
+            res = await onToggleRef.current?.(index, desired);
+          } catch {
+            res = undefined;
+          }
+
+          input.disabled = false;
+          if (!res || res.ok === false) {
+            // Reverte a caixa e o atributo ao estado anterior.
+            const prev = !desired;
+            li.setAttribute("data-checked", String(prev));
+            input.checked = prev;
+            onErrorRef.current?.(
+              res && res.ok === false
+                ? res.message
+                : "Não foi possível salvar a alteração."
+            );
+          }
+        } finally {
+          li.removeAttribute("data-busy");
         }
       };
 

@@ -17,7 +17,7 @@
 --
 -- Nada mais muda: permissões, avisos e arquivos ficam como estão.
 -- Aplicação: transação única (aditiva), lock_timeout 3s.
--- Reversão: supabase/migrations/reversao/0198_reversao.sql
+-- Reversão: supabase/rollback/0198_reversao.sql
 -- Testes:   S16 em supabase/tests/0194_personal_tasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

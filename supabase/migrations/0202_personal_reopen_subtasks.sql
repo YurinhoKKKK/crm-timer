@@ -18,7 +18,7 @@
 --      o banco; /pending só lê profiles autenticado).
 --
 -- Aplicação: transação única (aditiva; front no ar não sente), lock 3s.
--- Reversão: supabase/migrations/reversao/0202_reversao.sql
+-- Reversão: supabase/rollback/0202_reversao.sql
 -- Testes:   T14 em supabase/tests/0200_personal_subtasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

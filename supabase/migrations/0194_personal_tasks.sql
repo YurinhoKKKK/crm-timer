@@ -27,7 +27,7 @@
 --      admin.
 --
 -- Aplicação: transação única (aditiva), lock_timeout 3s.
--- Reversão: supabase/migrations/reversao/0194_reversao.sql
+-- Reversão: supabase/rollback/0194_reversao.sql
 -- Testes:   supabase/tests/0194_personal_tasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

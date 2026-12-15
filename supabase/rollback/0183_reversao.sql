@@ -3,7 +3,7 @@
 -- =====================================================================
 -- Devolve cada objeto EXATAMENTE ao estado vigente antes da 0183 (conferido
 -- em produção na preparação da migração). Depois desta reversão, a 0182 pode
--- ser revertida por reversao/0182_reversao.sql (se desejado).
+-- ser revertida por supabase/rollback/0182_reversao.sql (se desejado).
 
 -- 1) Policies NOVAS: somem.
 drop policy if exists companies_cs_update on public.companies;

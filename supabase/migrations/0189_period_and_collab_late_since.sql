@@ -8,7 +8,7 @@
 --   - collaborator_tasks_page (0184/0187): ganha late_since no retorno.
 -- Acrescimo de colunas no fim do retorno = retrocompativel (o front antigo
 -- ignora o extra). Nenhuma assinatura de parametro muda. Gates/filtros iguais.
--- Reversão: supabase/migrations/reversao/0189_reversao.sql
+-- Reversão: supabase/rollback/0189_reversao.sql
 -- Nota: mudar o tipo de retorno de funcao table exige DROP antes do CREATE.
 -- =====================================================================
 

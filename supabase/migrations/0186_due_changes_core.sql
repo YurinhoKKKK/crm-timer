@@ -18,7 +18,7 @@
 --   5) sync_template_instances / sync_standard_task ganham p_reason (a
 --      propagação do admin é uma mudança de prazo do usuário: pede motivo).
 --   6) Backfill dos 17 eventos 'ocorrencia_prazo_alterado'.
--- Reversão: supabase/migrations/reversao/0186_reversao.sql
+-- Reversão: supabase/rollback/0186_reversao.sql
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

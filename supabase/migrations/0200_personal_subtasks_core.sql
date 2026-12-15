@@ -35,7 +35,7 @@
 --      criadas AQUI, usadas nas policies só na 0201.
 --
 -- Aplicação: transação única (aditiva), lock_timeout 3s.
--- Reversão: supabase/migrations/reversao/0200_reversao.sql
+-- Reversão: supabase/rollback/0200_reversao.sql
 -- Testes:   supabase/tests/0200_personal_subtasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

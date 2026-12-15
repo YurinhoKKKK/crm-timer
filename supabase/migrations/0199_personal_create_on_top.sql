@@ -10,7 +10,7 @@
 -- Única mudança: o corpo de personal_task_create (mesma assinatura, mesmas
 -- validações e avisos da 0194).
 -- Aplicação: transação única, lock_timeout 3s.
--- Reversão: supabase/migrations/reversao/0199_reversao.sql
+-- Reversão: supabase/rollback/0199_reversao.sql
 -- Testes:   S17 em supabase/tests/0194_personal_tasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';

@@ -9,7 +9,7 @@
 -- EXATAMENTE a lista fechada decidida pelo dono. Tudo que a 0183 não listar
 -- continua negando o CS. is_admin() NÃO muda e NÃO passa a aceitar CS.
 --
--- REVERSÃO: ver supabase/migrations/reversao/0182_reversao.sql
+-- REVERSÃO: ver supabase/rollback/0182_reversao.sql
 -- (só é segura enquanto nenhuma linha usar o valor 'cs').
 -- =====================================================================
 

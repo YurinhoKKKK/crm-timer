@@ -26,7 +26,7 @@
 -- então a janela curta entre aplicar e o deploy não muda nenhuma lista.)
 --
 -- Aplicação: transação única, lock_timeout 3s.
--- Reversão: supabase/migrations/reversao/0201_reversao.sql
+-- Reversão: supabase/rollback/0201_reversao.sql
 -- Testes:   T8/T12 em supabase/tests/0200_personal_subtasks.test.sql
 --           (ensaiados com esta migração dentro da transação de teste)
 -- =====================================================================

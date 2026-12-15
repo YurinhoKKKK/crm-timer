@@ -25,7 +25,7 @@
 --      description_attachments do molde (sync_template_instances,
 --      generate_daily_tasks, handle_unique_template, generate_template_today,
 --      generate_template_today_edit). Nada mais muda nessas funções.
--- Reversão: supabase/migrations/reversao/0184_reversao.sql
+-- Reversão: supabase/rollback/0184_reversao.sql
 -- =====================================================================
 
 -- -----------------------------------------------------------------------

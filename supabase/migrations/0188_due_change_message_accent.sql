@@ -4,7 +4,7 @@
 -- A 0186 subiu a mensagem sem acento ("alteracao"). Esta corrige para o texto
 -- correto exibido ao usuario: "Informe o motivo da alteração de prazo." Nada
 -- mais muda (mesma logica de recusa/carimbo/historico).
--- Reversão: supabase/migrations/reversao/0188_reversao.sql
+-- Reversão: supabase/rollback/0188_reversao.sql
 -- =====================================================================
 
 create or replace function task_due_change_trg()

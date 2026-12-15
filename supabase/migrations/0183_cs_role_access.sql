@@ -22,7 +22,7 @@
 --     (catálogo), canais contratados, Ver como cliente, exportações, escrever
 --     em tarefas/Atualizações/Faturamento. is_admin() NÃO muda.
 --
--- REVERSÃO: supabase/migrations/reversao/0183_reversao.sql
+-- REVERSÃO: supabase/rollback/0183_reversao.sql
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

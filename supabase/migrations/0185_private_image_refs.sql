@@ -18,7 +18,7 @@
 --
 -- BACKUP: as linhas afetadas vão para tabelas backup_0185_* (sem acesso a
 -- anon/authenticated — o conteúdo do CS é admin-only). A reversão restaura a
--- partir delas: supabase/migrations/reversao/0185_reversao.sql.
+-- partir delas: supabase/rollback/0185_reversao.sql.
 -- =====================================================================
 
 -- Reescrita de DADOS, sem efeito colateral: nenhum gatilho deve disparar

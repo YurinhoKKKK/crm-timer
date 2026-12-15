@@ -15,7 +15,7 @@
 --     tinha REFERENCES/TRIGGER além do SELECT.
 --   - task_late_justifications: authenticated tinha REFERENCES/TRIGGER
 --     além do SELECT.
--- Reversão: supabase/migrations/reversao/0193_reversao.sql
+-- Reversão: supabase/rollback/0193_reversao.sql
 -- =====================================================================
 drop function if exists task_justification_mark_seen(uuid);
 

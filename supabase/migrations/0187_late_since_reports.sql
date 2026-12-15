@@ -8,7 +8,7 @@
 --   no prazo:        finalizada and finished_at <= due_at and late_since is null   (so atrasos_*)
 --   tempo de atraso: coalesce(late_since, due_at) no lugar de due_at na duracao do atraso
 -- Nada mais muda (assinaturas, gates, grants, filtros de periodo preservados).
--- Reversao: supabase/migrations/reversao/0187_reversao.sql
+-- Reversao: supabase/rollback/0187_reversao.sql
 -- =====================================================================
 
 -- ===== 0098: contagens =====

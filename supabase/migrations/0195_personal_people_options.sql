@@ -5,7 +5,7 @@
 -- itens para qualquer colega interno, e o admin escolhe de quem ver o espaço.
 -- A RLS de profiles é restritiva por cargo, então a lista sai por RPC DEFINER
 -- (só nome, e-mail e avatar de usuários internos, para quem é interno).
--- Reversão: supabase/migrations/reversao/0195_reversao.sql
+-- Reversão: supabase/rollback/0195_reversao.sql
 -- Testes:   S9 em supabase/tests/0194_personal_tasks.test.sql
 -- =====================================================================
 set local lock_timeout = '3s';
